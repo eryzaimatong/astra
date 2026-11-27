@@ -28,6 +28,7 @@
         {% if ev.venue %}<div><dt>Where</dt><dd>{{ ev.venue }}{% if ev.map_url %}<br><a href="{{ ev.map_url }}" target="_blank" rel="noopener noreferrer">Open map</a>{% endif %}</dd></div>{% endif %}
         {% if seats is not none and state == 'open' %}<div><dt>Seats</dt><dd>{{ seats }} left</dd></div>{% endif %}
       </dl>
+      {% if state == 'open' %}<a class="btn btn-primary jump-register" href="#form-title">Register now</a>{% endif %}
     </div>
   </section>
 
@@ -137,6 +138,6 @@
 </main>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/sky.js') }}?v=10"></script>
-<script src="{{ url_for('static', filename='js/register.js') }}?v=10"></script>
+<script src="{{ url_for('static', filename='js/sky.js') }}?v=11"></script>
+<script src="{{ url_for('static', filename='js/register.js') }}?v=11"></script>
 {% endblock %}

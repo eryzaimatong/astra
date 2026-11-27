@@ -730,3 +730,11 @@ textarea:focus { outline: 2px solid var(--signal); outline-offset: 2px; border-c
 
 .ticket a { color: var(--ink); font-weight: 600; }
 .sky-furniture, .sky-catalogue, .sky-lines, .mine-label { pointer-events: none; }
+
+.jump-register { display: none; }
+@media (max-width: 900px) {
+  .jump-register { display: inline-flex; margin-top: 18px; }
+  .plate:has(.jump-register) { min-height: 72vh; }
+  .chart-key { gap: 10px 28px; margin-top: 18px; }
+}
+#form-title { scroll-margin-top: 16px; }
