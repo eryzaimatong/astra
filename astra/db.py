@@ -255,7 +255,8 @@ def migrate(conn):
             have = _columns(conn, table)
             for name, decl in added:
                 if name not in have:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {_pg(decl) if conn.pg else decl}")
+                    ine = "IF NOT EXISTS " if conn.pg else ""
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {ine}{name} {_pg(decl) if conn.pg else decl}")
         if conn.pg:
             # v1 constraints: one registration per email across *all* events, and no CANCELLED status
             conn.execute("ALTER TABLE attendees DROP CONSTRAINT IF EXISTS attendees_email_key")
@@ -264,12 +265,13 @@ def migrate(conn):
                          "(status IN ('REGISTERED','CHECKED_IN','INVALID','CANCELLED'))")
 
 
+MIGRATION_LOCK = 4_242_001  # Postgres advisory lock id: one instance migrates at a time
+
+
 def schema_is_current(conn):
     try:
         row = conn.one("SELECT value FROM meta WHERE key = 'schema_version'")
     except Exception:  # meta table doesn't exist yet (fresh or v1 database)
-        if not conn.pg:
-            return False
         return False
     return bool(row) and row["value"] == SCHEMA_VERSION
 
@@ -279,6 +281,11 @@ def init_db(target):
     try:
         if schema_is_current(conn):
             return  # cold starts on serverless: one query instead of ~20 DDL round trips
+        if conn.pg:
+            # several serverless instances can cold-start at once on a deploy: serialize the migration
+            conn.execute("SELECT pg_advisory_lock(?)", (MIGRATION_LOCK,))
+            if schema_is_current(conn):
+                return
         schema = _pg(SCHEMA) if conn.pg else SCHEMA
         migrate(conn)
         for stmt in filter(None, (s.strip() for s in schema.split(";"))):
@@ -289,23 +296,39 @@ def init_db(target):
         conn.execute("INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (SCHEMA_VERSION,))
     finally:
+        if conn.pg:
+            try:
+                conn.execute("SELECT pg_advisory_unlock_all()")
+            except Exception:
+                pass
         conn.close()
 
 
-def adopt_legacy_rows(conn, owner_id, legacy_title):
-    """v1 rows have no event. Attach them to a draft 'legacy' event the organizer must review."""
-    orphans = conn.one("SELECT COUNT(*) AS n FROM attendees WHERE event_id IS NULL")["n"]
-    if not orphans:
+def adopt_legacy_rows(conn, owner_id, legacy=None):
+    """v1 rows have no event. Attach them to a draft 'legacy' event the organizer must review.
+
+    `legacy` is the v1 settings dict (event_name / event_date / event_venue). Safe to call from
+    several cold-starting instances: the orphan check is repeated inside the transaction under a lock.
+    """
+    if not conn.one("SELECT COUNT(*) AS n FROM attendees WHERE event_id IS NULL")["n"]:
         return None
+    legacy = legacy if isinstance(legacy, dict) else {"event_name": legacy}
     with tx(conn):
+        if conn.pg:
+            conn.execute("SELECT pg_advisory_xact_lock(?)", (MIGRATION_LOCK + 1,))
+        if not conn.one("SELECT COUNT(*) AS n FROM attendees WHERE event_id IS NULL")["n"]:
+            return None  # another instance adopted them while we waited
         now = now_iso()
         slug = "legacy-" + secrets.token_hex(3)
+        note = ("Created automatically for registrations made before multi-event support. "
+                "Set the real date and venue, then publish.")
+        if legacy.get("event_date"):
+            note += f" The original event date was entered as: {legacy['event_date']}."
         ev = conn.one(
-            "INSERT INTO events(organizer_id, slug, title, description, starts_at, status, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?) RETURNING id",
-            (owner_id, slug, legacy_title or "ASTRA Seminar",
-             "Created automatically for registrations made before multi-event support. "
-             "Set the real date and venue, then publish.", now, "draft", now, now))
+            "INSERT INTO events(organizer_id, slug, title, description, starts_at, venue, status, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?) RETURNING id",
+            (owner_id, slug, legacy.get("event_name") or "ASTRA Seminar", note, now, legacy.get("event_venue") or "",
+             "draft", now, now))
         conn.execute("UPDATE attendees SET event_id = ? WHERE event_id IS NULL", (ev["id"],))
         conn.execute("UPDATE checkins SET event_id = ? WHERE event_id IS NULL", (ev["id"],))
     return ev["id"]

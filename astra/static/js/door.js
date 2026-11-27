@@ -98,7 +98,15 @@
     var item = q[0];
     post('/scan', { code: item.code }).then(function (d) {
       if (signedOut(d)) return;
-      if (!d.result) return; // keep it for later
+      if (!d.result) {
+        // 5xx or a stale session (csrf): keep it and try later. Any other refusal won't change on retry,
+        // so set it aside instead of letting it block every scan queued behind it.
+        if (d._http >= 500 || d.code === 'csrf') return;
+        q.shift(); saveQueue(q);
+        addLog('INVALID', null, 'Could not sync an offline scan (' + (d.error || ('HTTP ' + d._http)).replace(/.$/, '') + '). Check this person manually.');
+        sync();
+        return;
+      }
       q.shift(); saveQueue(q);
       addLog(d.result, d.attendee ? d.attendee.name : null, 'Synced from offline' + (d.result === 'DUPLICATE' ? ': was already in' : ''));
       if (d.stats) counts(d.stats);

@@ -78,8 +78,9 @@ def create_app(test_config=None):
         from .auth import bootstrap_owner
         owner = bootstrap_owner(conn, app.config["ADMIN_EMAIL"], app.config["ADMIN_PASSWORD"])
         if owner:
-            legacy = conn.one("SELECT value FROM settings WHERE key = 'event_name'") if "settings" in dbm._tables(conn) else None
-            dbm.adopt_legacy_rows(conn, owner, legacy["value"] if legacy else None)
+            legacy = ({r["key"]: r["value"] for r in conn.all("SELECT key, value FROM settings")}
+                      if "settings" in dbm._tables(conn) else {})
+            dbm.adopt_legacy_rows(conn, owner, legacy)
         elif not app.config["ADMIN_PASSWORD"]:
             log.warning("ADMIN_PASSWORD is not set: organizer sign-in is disabled until it is")
     finally:

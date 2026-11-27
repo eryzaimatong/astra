@@ -35,8 +35,8 @@ def register(conn, ev, data, source="online", submit_key=None, enforce_state=Tru
         png = qr_png(token)  # generated before the row exists: a saved registration always has its QR
         try:
             with dbm.tx(conn):
-                if conn.pg:
-                    conn.execute("SELECT id FROM events WHERE id = ? FOR UPDATE", (ev["id"],))
+                locked = conn.one("SELECT * FROM events WHERE id = ?" + (" FOR UPDATE" if conn.pg else ""), (ev["id"],))
+                ev = locked or ev  # decide capacity/state from the row we hold the lock on
                 existing = conn.one("SELECT * FROM attendees WHERE event_id = ? AND email = ?", (ev["id"], data["email"]))
                 if existing:
                     raise Duplicate(existing)
@@ -129,6 +129,10 @@ def set_status(conn, event_id, attendee_id, status, operator):
         return None
     if status == "RESTORE":
         status = "CHECKED_IN" if row["checked_in_at"] else "REGISTERED"
+        if row["status"] == "CANCELLED":
+            cap = conn.one("SELECT capacity FROM events WHERE id = ?", (event_id,))["capacity"]
+            if cap and evs.active_count(conn, event_id) >= cap:
+                return None  # restoring would overbook
     conn.execute("UPDATE attendees SET status = ?, cancelled_at = ? WHERE id = ?",
                  (status, dbm.now_iso() if status == "CANCELLED" else None, attendee_id))
     _log(conn, event_id, attendee_id, "STATUS_" + status, operator)

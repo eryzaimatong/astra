@@ -12,6 +12,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import db as dbm
 
 LOGIN_LIMIT = (10, 900)    # 10 attempts per identifier+IP per 15 minutes
+PIN_EVENT_LIMIT = (30, 900)  # all IPs together: 30 tries per event per 15 minutes
 PIN_LIMIT = (10, 900)      # 10 PIN attempts per event+IP per 15 minutes
 
 

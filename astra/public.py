@@ -9,7 +9,7 @@ from werkzeug.security import check_password_hash
 from . import auth, mailq, registry
 from . import db as dbm
 from . import events as evs
-from .tickets import ics, ticket_png
+from .tickets import ensure_qr, ics, ticket_png
 from .validation import clean_name, clean_text, normalize_email, normalize_phone, suggest_email
 
 bp = Blueprint("public", __name__)
@@ -120,13 +120,13 @@ def event_page(slug):
     if _limited(f"reg-ip:{ip}", tuple(current_app.config["REG_IP_LIMIT"])):
         return _render_event(ev, request.form, notice=("limit", "Lots of people are registering from your network right now. Wait a minute and submit again."), status=429)
     v, errors = _read_registration(ev, request.form)
-    if v["email"] and _limited(f"reg-email:{ev['id']}:{v['email']}", REG_EMAIL_LIMIT):
-        return _render_event(ev, request.form, notice=("limit", "Too many tries for this email address. Wait a few minutes, or use “Find my ticket”."), status=429)
     if errors:
         values = dict(request.form)
         values["email"] = v["email_raw"]
         values["suggestion"] = v.get("suggestion")
         return _render_event(ev, values, errors, 422)
+    if _limited(f"reg-email:{ev['id']}:{v['email']}", REG_EMAIL_LIMIT):
+        return _render_event(ev, request.form, notice=("limit", "Too many tries for this email address. Wait a few minutes, or use “Find my ticket”."), status=429)
     conn = dbm.get_db()
     mine = session.get("tickets", {})
     try:
@@ -192,7 +192,7 @@ def ticket(token):
 @bp.route("/t/<token>/qr.png")
 def ticket_qr(token):
     a, _ = _ticket_or_404(token)
-    return send_file(io.BytesIO(bytes(a["qr_png"])), mimetype="image/png",
+    return send_file(io.BytesIO(ensure_qr(dbm.get_db(), a)), mimetype="image/png",
                      as_attachment=bool(request.args.get("download")), download_name=f"ticket-qr-{a['star_id']}.png")
 
 
@@ -213,7 +213,10 @@ def ticket_ics(token):
 @bp.route("/t/<token>/status")
 def ticket_status(token):
     a, _ = _ticket_or_404(token)
-    return jsonify(status=a["status"], email_status=mailq.ticket_email_status(dbm.get_db(), a["id"]))
+    conn = dbm.get_db()
+    if mailq.ticket_email_status(conn, a["id"]) != "sent" and not _limited(f"send:{token}", SEND_LIMIT):
+        mailq.process(dict(current_app.config), conn, limit=2, attendee_id=a["id"], budget_s=8)  # retry when due
+    return jsonify(status=a["status"], email_status=mailq.ticket_email_status(conn, a["id"]))
 
 
 @bp.route("/t/<token>/send", methods=["POST"])
@@ -234,7 +237,7 @@ def staff_login(slug):
         return render_template("staff_login.html", ev=ev, error=None)
     if not ev["staff_pin_hash"]:
         return render_template("staff_login.html", ev=ev, error="Door access isn't set up for this event yet. Ask the organizer for a PIN."), 403
-    if _limited(f"pin:{ev['id']}:{auth.client_ip()}", auth.PIN_LIMIT):
+    if _limited(f"pin:{ev['id']}:{auth.client_ip()}", auth.PIN_LIMIT) or _limited(f"pin-ev:{ev['id']}", auth.PIN_EVENT_LIMIT):
         return render_template("staff_login.html", ev=ev, error="Too many wrong PINs. Wait 15 minutes, or ask the organizer to check the PIN."), 429
     pin = request.form.get("pin", "").strip()
     name = clean_text(request.form.get("staff_name"), 40) or "Door staff"

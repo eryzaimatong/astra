@@ -13,7 +13,7 @@ from email.utils import formataddr, make_msgid
 from html import escape
 
 from . import db as dbm
-from .tickets import ics
+from .tickets import ensure_qr, ics
 from .timefmt import clock, date_long, when
 
 MAX_ATTEMPTS = 5
@@ -182,7 +182,7 @@ class _Smtp:
             host, port = self.cfg["SMTP_HOST"], int(self.cfg.get("SMTP_PORT") or 587)
             mode = (self.cfg.get("SMTP_SECURITY") or "starttls").lower()
             ctx = ssl.create_default_context()
-            c = smtplib.SMTP_SSL(host, port, timeout=12, context=ctx) if mode == "ssl" else smtplib.SMTP(host, port, timeout=12)
+            c = smtplib.SMTP_SSL(host, port, timeout=8, context=ctx) if mode == "ssl" else smtplib.SMTP(host, port, timeout=8)
             c.ehlo()
             if mode == "starttls":
                 c.starttls(context=ctx); c.ehlo()
@@ -209,9 +209,12 @@ def _claim(conn, log_id):
     return cur.rowcount == 1
 
 
-def process(cfg, conn, limit=10, attendee_id=None, event_id=None):
-    """Send due emails. Returns {'sent': n, 'failed': n, 'capped': bool}."""
-    out = {"sent": 0, "failed": 0, "capped": False}
+def process(cfg, conn, limit=10, attendee_id=None, event_id=None, budget_s=18):
+    """Send due emails within `budget_s` seconds (serverless functions are killed at 30 s).
+    Returns {'sent', 'failed', 'capped', 'out_of_time'}."""
+    import time as _time
+    deadline = _time.monotonic() + budget_s
+    out = {"sent": 0, "failed": 0, "capped": False, "out_of_time": False}
     cap = daily_cap(cfg)
     room = cap - sent_last_24h(conn)
     if room <= 0:
@@ -231,6 +234,9 @@ def process(cfg, conn, limit=10, attendee_id=None, event_id=None):
     smtp = _Smtp(cfg)
     try:
         for log in due:
+            if _time.monotonic() >= deadline:
+                out["out_of_time"] = True
+                break
             if not _claim(conn, log["id"]):
                 continue  # another worker took it
             att = conn.one("SELECT * FROM attendees WHERE id = ?", (log["attendee_id"],))
@@ -239,6 +245,7 @@ def process(cfg, conn, limit=10, attendee_id=None, event_id=None):
                 conn.execute("UPDATE email_log SET status = 'failed', last_error = 'record missing', next_attempt_at = NULL WHERE id = ?", (log["id"],))
                 continue
             try:
+                ensure_qr(conn, att)
                 smtp.send(build(cfg, log["kind"], att, ev, log))
             except Exception as exc:  # noqa: BLE001 - every delivery failure is logged and retried
                 if _is_quota(exc):

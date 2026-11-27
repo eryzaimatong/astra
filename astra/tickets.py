@@ -25,6 +25,16 @@ def qr_png(token):
     return buf.getvalue()
 
 
+def ensure_qr(conn, attendee):
+    """The stored QR PNG, regenerating and saving it if a row is missing one (v1 rows could be)."""
+    if attendee.get("qr_png"):
+        return bytes(attendee["qr_png"])
+    png = qr_png(attendee["token"])
+    conn.execute("UPDATE attendees SET qr_png = ? WHERE id = ?", (png, attendee["id"]))
+    attendee["qr_png"] = png
+    return png
+
+
 def _font(size):
     from PIL import ImageFont
     try:

@@ -6,7 +6,23 @@
 <div class="settings">
   <section class="tile">
     <h2 class="tile-title">Organizers</h2>
-    <ul class="people">{% for p in people %}<li><strong>{{ p.name }}</strong><span class="muted">{{ p.email }}{% if p.is_owner %} · owner{% endif %}</span></li>{% endfor %}</ul>
+    <ul class="people">{% for p in people %}
+      <li><strong>{{ p.name }}</strong><span class="muted">{{ p.email }}{% if p.is_owner %} · owner{% endif %}</span>
+        {% if not p.is_owner %}
+        <details class="person-tools"><summary>Reset password or remove</summary>
+          <form method="post" action="{{ url_for('admin.team_password', org_id=p.id) }}" class="share-box">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="sr" for="pw-{{ p.id }}">New password for {{ p.name }}</label>
+            <input id="pw-{{ p.id }}" name="password" type="text" autocomplete="off" minlength="12" placeholder="New password, 12+ characters">
+            <button class="btn btn-ghost btn-sm" type="submit">Reset</button>
+          </form>
+          <form method="post" action="{{ url_for('admin.team_remove', org_id=p.id) }}" data-confirm="Remove {{ p.name }}? They can't sign in again.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-danger btn-sm" type="submit">Remove {{ p.name }}</button>
+          </form>
+        </details>
+        {% endif %}
+      </li>{% endfor %}</ul>
   </section>
   <section class="tile">
     <h2 class="tile-title">Add an organizer</h2>

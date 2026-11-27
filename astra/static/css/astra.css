@@ -738,3 +738,7 @@ textarea:focus { outline: 2px solid var(--signal); outline-offset: 2px; border-c
   .chart-key { gap: 10px 28px; margin-top: 18px; }
 }
 #form-title { scroll-margin-top: 16px; }
+
+.person-tools { margin-top: 6px; font-size: 14px; }
+.person-tools summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--fg-2); }
+.person-tools form { margin: 6px 0; }

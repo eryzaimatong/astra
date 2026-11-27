@@ -5,7 +5,7 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 from . import mailq, registry
 from . import db as dbm
-from .auth import door_required, organizer_required, own_event
+from .auth import current_organizer, door_required, organizer_required, own_event
 from .timefmt import date_long, stamp
 from .validation import clean_name, clean_text, normalize_email, normalize_phone
 
@@ -15,9 +15,12 @@ bp = Blueprint("api", __name__)
 def _person(a):
     if not a:
         return None
-    return {"id": a["id"], "name": a["full_name"], "organization": a["organization"], "star_id": a["star_id"],
-            "status": a["status"], "checked_in_at": a["checked_in_at"], "checked_in_label": stamp(a["checked_in_at"]),
-            "checked_in_by": a["checked_in_by"], "email": a["email"]}
+    p = {"id": a["id"], "name": a["full_name"], "organization": a["organization"], "star_id": a["star_id"],
+         "status": a["status"], "checked_in_at": a["checked_in_at"], "checked_in_label": stamp(a["checked_in_at"]),
+         "checked_in_by": a["checked_in_by"]}
+    if current_organizer():  # door staff get only what they need to admit someone (RA 10173 data minimisation)
+        p["email"] = a["email"]
+    return p
 
 
 def _verdict(out, event_id):
@@ -113,7 +116,7 @@ def door_stats(event_id):
 def summary(event_id):
     own_event(event_id)
     conn = dbm.get_db()
-    pumped = mailq.process(dict(current_app.config), conn, limit=5, event_id=event_id)  # drains the queue while the dashboard is open
+    pumped = mailq.process(dict(current_app.config), conn, limit=5, event_id=event_id, budget_s=10)  # drains the queue while the dashboard is open
     return jsonify(stats=registry.stats(conn, event_id), activity=registry.activity(conn, event_id),
                    sky=registry.sky_rows(conn, event_id), arrivals=registry.arrival_times(conn, event_id),
                    orgs=registry.org_breakdown(conn, event_id), mail=mailq.backlog(conn, event_id), pumped=pumped)
@@ -125,4 +128,4 @@ def cron_email():
     got = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
     if not secret or not hmac.compare_digest(got, secret):
         return jsonify(error="unauthorized"), 401
-    return jsonify(mailq.process(dict(current_app.config), dbm.get_db(), limit=40))
+    return jsonify(mailq.process(dict(current_app.config), dbm.get_db(), limit=40, budget_s=22))

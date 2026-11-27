@@ -51,6 +51,9 @@ def logout():
 def home():
     conn = dbm.get_db()
     rows = conn.all("SELECT * FROM events WHERE organizer_id = ? ORDER BY starts_at DESC", (current_organizer()["id"],))
+    for ev in rows[:3]:  # opportunistic queue drain; the cron is only daily on the free plan
+        if mailq.process(dict(current_app.config), conn, limit=3, event_id=ev["id"], budget_s=8)["out_of_time"]:
+            break
     cards = []
     for ev in rows:
         s = registry.stats(conn, ev["id"])
@@ -221,8 +224,10 @@ def validity(event_id, aid):
     own_event(event_id)
     a = _attendee(event_id, aid)
     action = "RESTORE" if request.form.get("action") == "restore" else "INVALID"
-    registry.set_status(dbm.get_db(), event_id, a["id"], action, current_organizer()["email"])
-    flash("Ticket restored." if action == "RESTORE" else "Ticket marked invalid. It will be rejected at the door.", "ok")
+    if not registry.set_status(dbm.get_db(), event_id, a["id"], action, current_organizer()["email"]):
+        flash("Can't restore: the event is full. Raise the seat count first, or cancel someone else.", "error")
+    else:
+        flash("Ticket restored." if action == "RESTORE" else "Ticket marked invalid. It will be rejected at the door.", "ok")
     return redirect(url_for("admin.attendee", event_id=event_id, aid=aid), 303)
 
 
@@ -318,6 +323,33 @@ def team():
     return render_template("admin/team.html", people=people, errors=errors, values=request.form, active="team"), (422 if errors else 200)
 
 
+@bp.route("/admin/team/<int:org_id>/password", methods=["POST"])
+@owner_required
+def team_password(org_id):
+    conn = dbm.get_db()
+    pw = request.form.get("password", "")
+    if len(pw) < 12:
+        flash("Use at least 12 characters for the new password.", "error")
+    elif conn.execute("UPDATE organizers SET password_hash = ? WHERE id = ?", (auth.hash_password(pw), org_id)).rowcount:
+        flash("Password reset. Share it with them privately.", "ok")
+    return redirect(url_for("admin.team"), 303)
+
+
+@bp.route("/admin/team/<int:org_id>/remove", methods=["POST"])
+@owner_required
+def team_remove(org_id):
+    conn = dbm.get_db()
+    person = conn.one("SELECT * FROM organizers WHERE id = ?", (org_id,))
+    if not person or person["is_owner"]:
+        flash("The owner account can't be removed.", "error")
+    elif conn.one("SELECT COUNT(*) AS n FROM events WHERE organizer_id = ?", (org_id,))["n"]:
+        flash(f"{person['name']} still has events. Cancel or finish those first; attendee data stays with the events.", "error")
+    else:
+        conn.execute("DELETE FROM organizers WHERE id = ?", (org_id,))
+        flash(f"{person['name']} was removed and can no longer sign in.", "ok")
+    return redirect(url_for("admin.team"), 303)
+
+
 @bp.route("/admin/account", methods=["GET", "POST"])
 @organizer_required
 def account():
@@ -343,7 +375,9 @@ def email_log():
     if request.method == "POST":
         total = {"sent": 0, "failed": 0, "capped": False}
         for ev in conn.all("SELECT id FROM events WHERE organizer_id = ?", (org["id"],)):
-            out = mailq.process(dict(current_app.config), conn, limit=25, event_id=ev["id"])
+            out = mailq.process(dict(current_app.config), conn, limit=25, event_id=ev["id"], budget_s=20)
+            if out["out_of_time"]:
+                total["capped"] = True
             total["sent"] += out["sent"]; total["failed"] += out["failed"]; total["capped"] |= out["capped"]
         flash(f"Sent {total['sent']}, failed {total['failed']}." + (" Daily limit reached; the rest stay queued." if total["capped"] else ""),
               "ok" if not total["failed"] else "warn")
