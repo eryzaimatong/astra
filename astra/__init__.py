@@ -61,7 +61,7 @@ def create_app(test_config=None):
         ADMIN_EMAIL=env("ADMIN_EMAIL") or env("ADMIN_USERNAME"), ADMIN_PASSWORD=env("ADMIN_PASSWORD"),
         SMTP_HOST=env("SMTP_HOST"), SMTP_PORT=env("SMTP_PORT", "587"), SMTP_USER=env("SMTP_USER"),
         SMTP_PASSWORD=env("SMTP_PASSWORD"), SMTP_SECURITY=env("SMTP_SECURITY", "starttls"),
-        MAIL_FROM=env("MAIL_FROM") or env("SMTP_USER"), MAIL_DAILY_LIMIT=int(env("MAIL_DAILY_LIMIT", "450") or 450),
+        MAIL_FROM=env("MAIL_FROM") or env("SMTP_USER"), MAIL_DAILY_LIMIT=int(env("MAIL_DAILY_LIMIT")) if env("MAIL_DAILY_LIMIT") else None,
         MAIL_ASYNC=not SERVERLESS, CRON_SECRET=env("CRON_SECRET"),
     )
     if test_config:

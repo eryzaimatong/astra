@@ -356,5 +356,5 @@ def email_log():
                       "WHERE e.organizer_id = ? GROUP BY l.status", (org["id"],)):
         counts[r["status"]] = r["n"]
     return render_template("admin/email.html", rows=rows, counts=counts, sent24=mailq.sent_last_24h(conn),
-                           cap=current_app.config["MAIL_DAILY_LIMIT"], smtp=bool(current_app.config.get("SMTP_HOST")),
+                           cap=mailq.daily_cap(current_app.config), smtp=bool(current_app.config.get("SMTP_HOST")),
                            active="email")

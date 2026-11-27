@@ -21,6 +21,23 @@ BACKOFF_MIN = [2, 10, 30, 120]          # minutes after attempt 1..4
 STALE_SENDING = timedelta(minutes=10)    # a 'sending' row older than this was abandoned by a crashed worker
 
 
+QUOTA_DEFER = timedelta(minutes=60)
+
+
+def daily_cap(cfg):
+    """Emails per rolling 24h. Consumer Gmail over SMTP is reported to allow ~100/day (Google documents 500 for
+    the web UI), so default low for Gmail; transactional providers default to 300 (e.g. Brevo's free tier)."""
+    if cfg.get("MAIL_DAILY_LIMIT"):
+        return int(cfg["MAIL_DAILY_LIMIT"])
+    return 90 if "gmail" in (cfg.get("SMTP_HOST") or "").lower() else 300
+
+
+def _is_quota(exc):
+    code = getattr(exc, "smtp_code", None)
+    text = str(getattr(exc, "smtp_error", b"") or exc).lower()
+    return code in (421, 450, 451, 452, 550, 554) and any(k in text for k in ("quota", "limit", "rate", "4.5.", "5.4.5", "too many"))
+
+
 def queue(conn, attendee_id, event_id, kind, subject=None, body=None):
     conn.execute("INSERT INTO email_log(attendee_id, event_id, kind, subject, body, status, created_at) "
                  "VALUES (?,?,?,?,?, 'queued', ?)", (attendee_id, event_id, kind, subject, body, dbm.now_iso()))
@@ -195,7 +212,7 @@ def _claim(conn, log_id):
 def process(cfg, conn, limit=10, attendee_id=None, event_id=None):
     """Send due emails. Returns {'sent': n, 'failed': n, 'capped': bool}."""
     out = {"sent": 0, "failed": 0, "capped": False}
-    cap = int(cfg.get("MAIL_DAILY_LIMIT") or 450)
+    cap = daily_cap(cfg)
     room = cap - sent_last_24h(conn)
     if room <= 0:
         out["capped"] = True
@@ -224,6 +241,13 @@ def process(cfg, conn, limit=10, attendee_id=None, event_id=None):
             try:
                 smtp.send(build(cfg, log["kind"], att, ev, log))
             except Exception as exc:  # noqa: BLE001 - every delivery failure is logged and retried
+                if _is_quota(exc):
+                    # the provider's daily quota is used up: wait for it, don't spend a retry, stop this batch
+                    nxt = (datetime.now(timezone.utc) + QUOTA_DEFER).isoformat(timespec="seconds")
+                    conn.execute("UPDATE email_log SET status = 'queued', attempts = attempts - 1, last_error = ?, "
+                                 "next_attempt_at = ? WHERE id = ?", (f"Sending quota reached; waiting: {exc}"[:400], nxt, log["id"]))
+                    out["capped"] = True
+                    break
                 attempts = log["attempts"] + 1
                 err = f"{type(exc).__name__}: {exc}"[:400]
                 nxt = None
