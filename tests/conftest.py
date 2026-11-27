@@ -60,6 +60,10 @@ def make_app(tmp_path, smtp_port=None, **over):
     }
     pg = os.environ.get("TEST_DATABASE_URL")
     if pg:
+        # the suite TRUNCATEs every table: refuse anything not explicitly marked as a scratch database
+        if os.environ.get("TEST_DATABASE_IS_SCRATCH") != "yes-wipe-it":
+            pytest.exit("TEST_DATABASE_URL is set but TEST_DATABASE_IS_SCRATCH=yes-wipe-it is not. "
+                        "The tests delete all data in that database; never point them at production.", 2)
         cfg["DATABASE"] = pg
         dbm.init_db(pg)
         c = dbm.connect(pg)
