@@ -2,5 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
   "functions": { "api/index.py": { "maxDuration": 30, "includeFiles": "astra/**" } },
+  "crons": [{ "path": "/api/cron/email", "schedule": "0 1 * * *" }],
   "routes": [{ "src": "/(.*)", "dest": "/api/index.py" }]
 }
