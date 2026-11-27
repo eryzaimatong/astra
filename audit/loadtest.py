@@ -17,12 +17,21 @@ def call(op, url, data=None, headers=None):
     req = urllib.request.Request(url, urllib.parse.urlencode(data).encode() if isinstance(data, dict) else data, headers or {})
     try:
         r = op.open(req, timeout=60); code, body, loc = r.status, r.read(), r.headers.get("Location")
+        st = r.headers.get("Server-Timing", "")
+        if st.startswith("app;dur="):
+            with lock:
+                server_ms.setdefault(req.get_method() + " " + url.split("/")[3], []).append(float(st[8:]))
     except urllib.error.HTTPError as e:
         code, body, loc = e.code, e.read(), e.headers.get("Location")
+        st = e.headers.get("Server-Timing", "")
+        if st.startswith("app;dur="):
+            with lock:
+                server_ms.setdefault(req.get_method() + " " + url.split("/")[3], []).append(float(st[8:]))
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:  # client-side network failure
         code, body, loc = "neterr", b"", None
     return code, body.decode(errors="replace"), loc, (time.time() - t) * 1000
 
+server_ms, lock = {}, threading.Lock()
 csrf = lambda html: re.search(r'(?:name="csrf_token" value|data-csrf)="([^"]+)"', html).group(1)
 
 # organizer creates the event
@@ -41,7 +50,7 @@ slug = re.search(r'/e/([a-z0-9-]+)"', dash).group(1)
 print("event", eid, slug, flush=True)
 
 timings = {"page": [], "register": [], "ticket": [], "send": []}
-codes, lock = {}, threading.Lock()
+codes = {}
 
 def user(i):
     op = opener()
@@ -76,6 +85,9 @@ print(f"users={N} concurrency={C} wall={wall:.1f}s")
 for k, xs in timings.items():
     if xs:
         print(f"{k:9s} n={len(xs):4d} p50={pct(xs,.5):7.0f}ms p95={pct(xs,.95):7.0f}ms max={max(xs):7.0f}ms codes={codes.get(k)}")
+for k, xs in sorted(server_ms.items()):
+    if len(xs) > 5:
+        print(f"server-side {k:12s} n={len(xs):4d} p50={pct(xs,.5):6.0f}ms p95={pct(xs,.95):6.0f}ms max={max(xs):6.0f}ms")
 _, s, _, _ = call(org, f"{BASE}/api/events/{eid}/summary")
 st = json.loads(s)
 print("dashboard stats:", st["stats"], "mail:", st["mail"])

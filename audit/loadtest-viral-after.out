@@ -1,0 +1,7 @@
+event 3 viral-drill-viral3
+users=200 concurrency=20 wall=101.8s
+page      n= 197 p50=    804ms p95=   9059ms max=  16801ms codes={200: 197, 'neterr': 3}
+register  n= 197 p50=    955ms p95=   8340ms max=  19515ms codes={303: 197}
+ticket    n= 197 p50=    698ms p95=   8763ms max=  66096ms codes={200: 195, 'neterr': 2}
+send      n= 197 p50=    863ms p95=   4202ms max=  16621ms codes={200: 197}
+dashboard stats: {'cancelled': 0, 'checked_in': 0, 'invalid': 0, 'pending': 197, 'percent': 0.0, 'total': 197} mail: {'failed': 197}

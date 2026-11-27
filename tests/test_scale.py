@@ -21,3 +21,8 @@ def test_schema_version_is_recorded_so_cold_starts_skip_ddl(tmp_path):
         assert dbm.schema_is_current(conn)
     finally:
         conn.close()
+
+
+def test_responses_report_server_processing_time(client):
+    h = client.get("/healthz").headers.get("Server-Timing", "")
+    assert h.startswith("app;dur=")

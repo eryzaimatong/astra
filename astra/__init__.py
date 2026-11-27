@@ -112,6 +112,8 @@ def create_app(test_config=None):
         resp.headers["Referrer-Policy"] = "no-referrer"  # ticket URLs carry the secret token
         resp.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
         resp.headers["X-Request-ID"] = getattr(g, "request_id", "")
+        if hasattr(g, "t0"):
+            resp.headers["Server-Timing"] = f"app;dur={(time.time() - g.t0) * 1000:.0f}"
         if app.config["BASE_URL"].startswith("https://"):
             resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request.path.startswith(("/admin", "/api", "/t/", "/e/")) and "Cache-Control" not in resp.headers:
