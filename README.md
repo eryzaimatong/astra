@@ -1,66 +1,46 @@
-# ASTRA — Every attendee is a star.
+# ASTRA: event registration, QR tickets, door check-in
 
-Event registration and QR credentialing: attendees register, receive a **Star ID** and a QR
-**Celestial Pass** by email, and are verified on-site by camera. Organizers run the event from
-**Mission Control**.
+Multi-event: organizers create events, participants register per event and get a QR ticket on screen and by
+email, door staff scan tickets with a phone. Flask + Postgres (Neon) on Vercel; SQLite locally.
 
-Stack: Flask · SQLite · Python `qrcode` · SMTP email · `html5-qrcode` (camera scanning).
-
-## Run it
+## Run locally
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-copy .env.example .env      # then edit .env (see below)
+copy .env.example .env      # set ADMIN_EMAIL and ADMIN_PASSWORD at least
 .venv\Scripts\python run.py # http://localhost:5000
-```
-Pages: `/` registration · `/registered/<token>` success · `/pass/<token>` Celestial Pass ·
-`/admin/login` → `/admin` Mission Control · `/admin/attendees` · `/admin/scan` · `/admin/settings`.
-
-## What needs your configuration
-| Item | Why | Without it |
-|---|---|---|
-| `ADMIN_PASSWORD` | Organizer login | Login is disabled (nothing is hardcoded) |
-| `SMTP_*` + `MAIL_FROM` | Real email delivery. Gmail: enable 2-Step Verification, create an **App Password**, use it as `SMTP_PASSWORD` | Emails are saved as `.eml` in `instance/outbox/`, the UI says "not sent" |
-| `BASE_URL` | Pass link inside emails; must be reachable by attendees | Links point at localhost |
-| HTTPS | Browsers only allow camera access on `https://` or `localhost` | Camera scanning won't start on a plain-http LAN address. Use the image-scan or manual Star ID fallback, or put the app behind HTTPS |
-| Internet on the scanner device | The scanner library loads from unpkg (`html5-qrcode@2.3.8`) and fonts from Google Fonts | Scanner falls back to manual Star ID entry; fonts fall back to system fonts |
-
-Set the event name/date/venue in **Event** (`/admin/settings`).
-
-## Design of the data
-- **Star ID** `AST-XXXX-XXXX` is the human-readable ID. The **QR encodes only** `ASTRA1.<random 144-bit token>`,
-  so it contains no personal data. The PNG is stored in `instance/qr/` and referenced in the DB.
-- Statuses: `REGISTERED`, `CHECKED_IN`, `INVALID` (revoked by an organizer; can be restored).
-- Check-in is a single atomic update, so two scanners can never both admit the same pass.
-  Every scan (success, duplicate, revoked, unrecognized) is logged with a timestamp.
-- Email is unique case-insensitively (enforced by the database).
-
-## Security notes
-CSRF on every POST, login rate-limiting, CSP and security headers, `Referrer-Policy: no-referrer`
-(pass URLs contain the secret token), CSV export neutralises spreadsheet formulas, secrets only in `.env`.
-Anyone holding a pass link/QR can check in as that person; treat them as private.
-For production run behind a real WSGI server (e.g. `waitress`/`gunicorn`) over HTTPS.
-
-## Tests
-```powershell
 .venv\Scripts\python -m pytest -q
 ```
-`tests/test_flow.py` runs the full workflow against a local SMTP sink: register → saved record →
-unique Star ID → QR decodes to the stored token (and contains no personal data) → email delivered
-with a scannable QR → organizer scan checks in → second scan reports "Already Checked In".
-Also covers duplicate emails, validation, CSRF, revoked/invalid codes, manual Star ID, and 8 concurrent scans.
+Optional local mail capture: `python -I audit/smtp_sink.py` and set `SMTP_HOST=127.0.0.1`, `SMTP_PORT=2525`,
+`SMTP_SECURITY=none`. Every message lands in `audit/mail/*.eml`.
 
-## Not verified in automation
-Delivery to a real inbox (needs your SMTP credentials) and live **camera** scanning on a phone
-need a manual run-through on your devices. The scan API, QR decoding and the manual/image paths are tested.
+## Pages
+| Who | Where |
+|---|---|
+| Public | `/` upcoming events · `/e/<slug>` event page + registration · `/t/<token>` ticket · `/e/<slug>/find-ticket` resend |
+| Door staff | `/e/<slug>/staff` (PIN) → `/e/<slug>/door` scanner, name search, walk-in, undo, offline queue |
+| Organizers | `/admin/login` → events, per-event overview, attendees (+CSV, no-shows), check-in, email everyone, edit, email delivery log, team (owner) |
+| Ops | `/healthz` (DB check), `/api/cron/email` (Bearer `CRON_SECRET`) |
 
-## Deployment (free tier: Vercel + Neon)
-- **Hosting:** Vercel (serverless Flask via `api/index.py`, `vercel.json`, region `sin1`). **Database:** Neon Postgres
-  (set `DATABASE_URL`; without it the app uses a local SQLite file). QR images are stored in the database.
-- **Env vars (Vercel → Project → Settings → Environment Variables):** `DATABASE_URL`, `SECRET_KEY`,
-  `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `BASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`,
-  `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`. Redeploy after changing them: `vercel deploy --prod`.
-- Run the suite against Postgres too: `TEST_DATABASE_URL=<neon url> python -m pytest`
-  (this **truncates** the attendee tables, so use a scratch database).
-- Free-tier notes: Neon pauses compute when idle (first request can take ~1s extra); the login rate limiter is
-  per serverless instance, so rely on a long `ADMIN_PASSWORD`.
+## Environment variables
+| Variable | Required | Notes |
+|---|---|---|
+| `DATABASE_URL` | prod | Neon pooled URL. Without it a local SQLite file is used. |
+| `SECRET_KEY` | prod | Long random string. Changing it signs everyone out. |
+| `ADMIN_EMAIL` (or `ADMIN_USERNAME`) + `ADMIN_PASSWORD` | yes | Creates the **owner** organizer on first start only. Later changes: Account page. |
+| `BASE_URL` | prod | Public https address; used in ticket links inside emails. |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURITY` `SMTP_USER` `SMTP_PASSWORD` `MAIL_FROM` | for email | Gmail: 2-Step Verification + App Password. Without them tickets still show on screen; emails stay queued/failed and are listed under Email delivery. |
+| `MAIL_DAILY_LIMIT` | no | Emails per rolling 24 h. Default 90 for Gmail SMTP, 300 otherwise. Over the limit, emails wait in the queue. |
+| `CRON_SECRET` | prod | Vercel sends it to the daily email-retry cron. |
+| `REG_IP_LIMIT` | no | Registrations per IP per 10 min (default 1000; campus/venue wifi and mobile carriers share IPs). |
+
+## Data model and safety rails
+- One registration per (event, email); QR encodes `ASTRA1.<144-bit random token>` only. Tickets are bound to their event.
+- Registration, its QR and its queued ticket email are written in one transaction; capacity is checked with the event row locked.
+- Check-in is a single conditional update: two scanners can't admit the same ticket twice. Every scan is logged.
+- Email never blocks registration. Queue: retries after 2, 10, 30, 120 min; provider quota errors wait without using a retry.
+- The schema migrates in place from the original single-event database (`astra/db.py:migrate`), re-runnable.
+- Tests: `TEST_DATABASE_URL=<scratch postgres> TEST_DATABASE_IS_SCRATCH=yes-wipe-it pytest` runs the suite on Postgres. **It deletes all data in that database.** The guard refuses to run without the second variable.
+
+## Audit evidence
+See `ASTRA_READINESS_REPORT.md` and `audit/` (probes, load drill, rehearsal, Lighthouse results).
