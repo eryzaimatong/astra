@@ -42,5 +42,9 @@ Optional local mail capture: `python -I audit/smtp_sink.py` and set `SMTP_HOST=1
 - The schema migrates in place from the original single-event database (`astra/db.py:migrate`), re-runnable.
 - Tests: `TEST_DATABASE_URL=<scratch postgres> TEST_DATABASE_IS_SCRATCH=yes-wipe-it pytest` runs the suite on Postgres. **It deletes all data in that database.** The guard refuses to run without the second variable.
 
+## Deploying
+The Vercel project `astra` is connected to `github.com/eryzaimatong/astra`. Pushing to `main` deploys production
+(https://astraeventapp.vercel.app); other branches get preview deployments. Run the tests before pushing to `main`.
+
 ## Audit evidence
 See `ASTRA_READINESS_REPORT.md` and `audit/` (probes, load drill, rehearsal, Lighthouse results).
