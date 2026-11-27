@@ -1,0 +1,33 @@
+{% extends 'admin/base.html' %}
+{% from '_motifs.html' import time, icon %}
+{% block title %}Email delivery{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1 class="page-title">Email delivery</h1>
+    <p class="page-sub">Every ticket and message, with its delivery result. Failed emails retry automatically (after 2, 10, 30 and 120 minutes).</p></div>
+  <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary" type="submit">{{ icon('mail') }}Send queued now</button></form>
+</header>
+{% if not smtp %}<p class="flash flash-error">Email isn't set up on the server, so nothing can be sent. Add SMTP_USER, SMTP_PASSWORD and MAIL_FROM to the host's environment variables, then redeploy.</p>{% endif %}
+<dl class="mail-stats tile">
+  <div><dt>Sent</dt><dd>{{ counts.get('sent', 0) }}</dd></div>
+  <div><dt>Queued</dt><dd>{{ counts.get('queued', 0) + counts.get('sending', 0) }}</dd></div>
+  <div><dt>Failing</dt><dd class="{{ 'warn-text' if counts.get('failed') else '' }}">{{ counts.get('failed', 0) }}</dd></div>
+  <div><dt>Sent in last 24 h</dt><dd>{{ sent24 }} <span class="muted">of {{ cap }} daily limit</span></dd></div>
+</dl>
+<div class="table-wrap">
+  <table class="data">
+    <thead><tr><th scope="col">To</th><th scope="col">Event</th><th scope="col">Kind</th><th scope="col">Result</th><th scope="col">When</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td data-label="To"><strong>{{ r.full_name or '—' }}</strong><br><span class="muted">{{ r.email or '' }}</span></td>
+        <td data-label="Event">{{ r.title }}</td>
+        <td data-label="Kind">{{ {'ticket':'Ticket','resend':'Ticket again','change':'Event update','announcement':'Announcement'}[r.kind] }}</td>
+        <td data-label="Result">{% if r.status == 'sent' %}<span class="badge badge-in">Sent</span>{% elif r.status == 'failed' %}<span class="badge badge-bad">Failed ×{{ r.attempts }}</span><br><span class="muted small">{{ r.last_error }}{% if r.next_attempt_at %} · retry {{ tf.stamp(r.next_attempt_at) }}{% else %} · gave up{% endif %}</span>{% else %}<span class="badge badge-reg">{{ r.status|capitalize }}</span>{% endif %}</td>
+        <td data-label="When">{{ time(r.sent_at or r.created_at) }}</td>
+      </tr>
+    {% else %}<tr><td colspan="5" class="empty">No emails yet. Tickets are emailed as people register.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

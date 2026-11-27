@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import icon, star %}
+{% block title %}Check-in · {{ ev.title }}{% endblock %}
+{% block body_class %}page-door{% endblock %}
+{% block shell %}
+<div class="door" id="door" data-api="{{ url_for('api.scan', event_id=ev.id).rsplit('/', 1)[0] }}" data-event="{{ ev.id }}">
+  <header class="door-top">
+    <div class="door-id">
+      {{ star('wm-star') }}
+      <div><strong>{{ ev.title }}</strong><span>Scanning as {{ operator }}</span></div>
+    </div>
+    <div class="door-count" aria-live="polite">
+      <span><b id="c-in">{{ stats.checked_in }}</b> / <span id="c-total">{{ stats.total }}</span> checked in</span>
+      <span class="progress-bar" aria-hidden="true"><span id="c-bar" data-pct="{{ stats.percent }}"></span></span>
+    </div>
+    {% if staff_mode %}
+    <form method="post" action="{{ url_for('public.staff_logout', slug=ev.slug) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm" type="submit">{{ icon('out') }}Sign out</button></form>
+    {% else %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.event_dashboard', event_id=ev.id) }}">Back to event</a>
+    {% endif %}
+  </header>
+
+  <p class="offline" id="offline" hidden role="alert">
+    {{ icon('warn') }}<span><strong>No connection.</strong> Scans are saved on this phone but NOT verified. Admit only if you can see a matching ticket, and keep a list. <b id="q-count">0</b> waiting to sync.</span>
+  </p>
+
+  <main id="main" class="door-main">
+    <section class="door-result" aria-label="Result">
+      <div id="result" class="verdict verdict-idle" role="status" aria-live="assertive">
+        <h1 class="verdict-title">Ready</h1>
+        <p class="verdict-msg">Point the camera at a ticket QR code.</p>
+        <div class="verdict-person" hidden>
+          <p class="verdict-name" data-f="name"></p>
+          <p class="verdict-meta"><span data-f="org"></span><span data-f="star"></span></p>
+        </div>
+        <button class="btn btn-ghost btn-sm verdict-undo" id="undo" type="button" hidden>Undo this check-in</button>
+      </div>
+    </section>
+
+    <section class="door-camera" aria-label="Camera scanner">
+      <div class="finder" id="finder">
+        <div id="reader" class="reader"></div>
+        <div class="finder-frame" aria-hidden="true"><i></i><i></i><i></i><i></i><b class="sweep"></b></div>
+        <div class="finder-idle" id="finder-idle">
+          {{ icon('camera') }}
+          <button class="btn btn-primary" type="button" id="cam-start">Start camera</button>
+          <p class="reader-hint" id="reader-hint">Allow camera access when asked.</p>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-ghost btn-sm" type="button" id="cam-toggle" hidden>{{ icon('camera') }}<span>Stop camera</span></button>
+        <label class="btn btn-ghost btn-sm file-btn">{{ icon('image') }}Scan a photo<input type="file" id="file-scan" accept="image/*" hidden></label>
+        <button class="btn btn-ghost btn-sm" type="button" id="snd-toggle" aria-pressed="true">{{ icon('sound') }}<span>Sound on</span></button>
+      </div>
+    </section>
+
+    <section class="door-tools" aria-label="Manual check-in">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-find" aria-selected="true" aria-controls="panel-find" type="button">Find by name</button>
+        <button role="tab" id="tab-walk" aria-selected="false" aria-controls="panel-walk" type="button" tabindex="-1">Walk-in</button>
+      </div>
+      <div id="panel-find" role="tabpanel" aria-labelledby="tab-find">
+        <label class="sr" for="find-q">Name, email or ticket code</label>
+        <input id="find-q" type="search" placeholder="Name, email or ticket code" autocomplete="off" spellcheck="false">
+        <ul class="find-results" id="find-results" aria-live="polite"></ul>
+      </div>
+      <form id="panel-walk" role="tabpanel" aria-labelledby="tab-walk" hidden class="walk" novalidate>
+        <div class="walk-grid">
+          <label>Full name<input name="full_name" autocomplete="off" required></label>
+          <label>Email<input name="email" type="email" inputmode="email" autocapitalize="off" spellcheck="false" required></label>
+          <label>School or group <span class="opt">(optional)</span><input name="organization"></label>
+          <label>Mobile <span class="opt">(optional)</span><input name="phone" type="tel" inputmode="tel"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="consent" value="1"><span>They agreed to the privacy notice (read it to them or show the event page).</span></label>
+        <p class="walk-msg" id="walk-msg" aria-live="polite"></p>
+        <button class="btn btn-primary" type="submit">Register and check in</button>
+      </form>
+    </section>
+
+    <section class="door-log" aria-label="Recent scans on this device">
+      <h2 class="tile-title">This device</h2>
+      <ul class="activity" id="session-log"><li class="empty">Scans from this device appear here.</li></ul>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="{{ url_for('static', filename='js/door.js') }}?v=9"></script>
+{% endblock %}

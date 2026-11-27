@@ -1,0 +1,22 @@
+{% extends 'admin/base.html' %}
+{% block title %}Team{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1 class="page-title">Team</h1>
+  <p class="page-sub">Each organizer has their own events. They can't see or change each other's events or attendees.</p></div></header>
+<div class="settings">
+  <section class="tile">
+    <h2 class="tile-title">Organizers</h2>
+    <ul class="people">{% for p in people %}<li><strong>{{ p.name }}</strong><span class="muted">{{ p.email }}{% if p.is_owner %} · owner{% endif %}</span></li>{% endfor %}</ul>
+  </section>
+  <section class="tile">
+    <h2 class="tile-title">Add an organizer</h2>
+    <form method="post" class="form form-dark" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field {% if errors.name %}has-error{% endif %}"><label for="n">Name</label><input id="n" name="name" value="{{ values.get('name', '') }}" maxlength="120"><p class="field-msg">{{ errors.name or '' }}</p></div>
+      <div class="field {% if errors.email %}has-error{% endif %}"><label for="e">Email</label><input id="e" name="email" type="email" value="{{ values.get('email', '') }}" maxlength="254"><p class="field-msg">{{ errors.email or '' }}</p></div>
+      <div class="field {% if errors.password %}has-error{% endif %}"><label for="p">Temporary password</label><input id="p" name="password" type="text" autocomplete="off" minlength="12"><p class="field-msg">{{ errors.password or 'At least 12 characters. Ask them to change it under their account.' }}</p></div>
+      <button class="btn btn-primary" type="submit">Add organizer</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

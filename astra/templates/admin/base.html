@@ -4,16 +4,24 @@
 {% block shell %}
 <div class="shell">
   <aside class="sidebar">
-    <a href="{{ url_for('admin.dashboard') }}" class="brand" aria-label="ASTRA Mission Control">{{ wordmark() }}</a>
+    <a href="{{ url_for('admin.home') }}" class="brand" aria-label="ASTRA organizer home">{{ wordmark() }}</a>
     <nav class="side-nav" aria-label="Organizer">
-      <a href="{{ url_for('admin.dashboard') }}" {% if active == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('sky') }}<span>Mission Control</span></a>
-      <a href="{{ url_for('admin.attendees') }}" {% if active == 'attendees' %}aria-current="page"{% endif %}>{{ icon('people') }}<span>Attendees</span></a>
-      <a href="{{ url_for('admin.scan') }}" {% if active == 'scan' %}aria-current="page"{% endif %}>{{ icon('scan') }}<span>Arrival check-in</span></a>
-      <a href="{{ url_for('admin.settings') }}" {% if active == 'settings' %}aria-current="page"{% endif %}>{{ icon('event') }}<span>Event</span></a>
+      <a href="{{ url_for('admin.home') }}" {% if active == 'events' %}aria-current="page"{% endif %}>{{ icon('sky') }}<span>Events</span></a>
+      {% if ev is defined and ev %}
+      <div class="side-event-nav" aria-label="{{ ev.title }}">
+        <p class="side-ev-title">{{ ev.title }}</p>
+        <a href="{{ url_for('admin.event_dashboard', event_id=ev.id) }}" {% if active == 'overview' %}aria-current="page"{% endif %}>{{ icon('sky') }}<span>Overview</span></a>
+        <a href="{{ url_for('admin.attendees', event_id=ev.id) }}" {% if active == 'attendees' %}aria-current="page"{% endif %}>{{ icon('people') }}<span>Attendees</span></a>
+        <a href="{{ url_for('admin.scan', event_id=ev.id) }}">{{ icon('scan') }}<span>Check-in</span></a>
+        <a href="{{ url_for('admin.announce', event_id=ev.id) }}" {% if active == 'announce' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span>Email everyone</span></a>
+        <a href="{{ url_for('admin.event_edit', event_id=ev.id) }}" {% if active == 'edit' %}aria-current="page"{% endif %}>{{ icon('event') }}<span>Edit event</span></a>
+      </div>
+      {% endif %}
+      <a href="{{ url_for('admin.email_log') }}" {% if active == 'email' %}aria-current="page"{% endif %}>{{ icon('mail') }}<span>Email delivery</span></a>
+      {% if organizer and organizer.is_owner %}<a href="{{ url_for('admin.team') }}" {% if active == 'team' %}aria-current="page"{% endif %}>{{ icon('people') }}<span>Team</span></a>{% endif %}
     </nav>
     <div class="side-foot">
-      <p class="side-event"><span>Now running</span><strong>{{ event.event_name }}</strong></p>
-      <a class="side-link" href="{{ url_for('public.register') }}" target="_blank" rel="noopener">{{ icon('external') }}<span>Public registration</span></a>
+      <a class="side-link" href="{{ url_for('admin.account') }}" {% if active == 'account' %}aria-current="page"{% endif %}>{{ icon('people') }}<span>{{ organizer.email if organizer else 'Account' }}</span></a>
       <form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="side-link" type="submit">{{ icon('out') }}<span>Sign out</span></button></form>
     </div>
   </aside>

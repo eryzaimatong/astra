@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import star, status_badge, icon %}
+{% block title %}Ticket · {{ ev.title }}{% endblock %}
+{% block body_class %}page-pass{% endblock %}
+{% block content %}
+<section class="pass-wrap">
+  {% if new %}
+  <div class="confirm" role="status">
+    <h1 class="headline headline-sm">You're registered.</h1>
+    <p>This is your ticket. Save it now: tap <strong>Save ticket image</strong>. We're also emailing it to {{ a.email }}.</p>
+  </div>
+  {% endif %}
+  {% if ev.status == 'cancelled' %}<p class="flash flash-error">This event was cancelled. This ticket won't be scanned.</p>{% endif %}
+  {% if a.status == 'CANCELLED' %}<p class="flash flash-error">This registration was cancelled. This ticket won't be scanned.</p>{% endif %}
+
+  <article class="ticket" aria-label="Ticket for {{ a.full_name }}">
+    <div class="ticket-foil" aria-hidden="true"></div>
+    <div class="ticket-main">
+      <div class="ticket-art" aria-hidden="true"><div class="sky sky-mini" data-sky data-n="{{ rank + 1 }}" data-mine="{{ rank }}" data-group="{{ rank // 6 }}"></div></div>
+      <p class="ticket-kind">{{ star('tk-star') }}Celestial Pass</p>
+      {% if new %}<h2 class="ticket-event">{{ ev.title }}</h2>{% else %}<h1 class="ticket-event">{{ ev.title }}</h1>{% endif %}
+      <p class="ticket-when"><span>{{ tf.date_long(ev.starts_at) }}</span><span>{{ tf.clock(ev.starts_at) }}{% if ev.ends_at %} – {{ tf.clock(ev.ends_at) }}{% endif %} PHT</span></p>
+      {% if ev.venue %}<p class="ticket-when"><span>{{ ev.venue }}{% if ev.map_url %} · <a href="{{ ev.map_url }}" target="_blank" rel="noopener noreferrer">Map</a>{% endif %}</span></p>{% endif %}
+      <div class="ticket-holder">
+        <span class="holder-name">{{ a.full_name }}</span>
+        <span class="holder-org">{{ a.organization }}</span>
+      </div>
+      <dl class="ticket-foot">
+        <div><dt>Ticket code</dt><dd class="starid starid-sm">{{ a.star_id }}</dd></div>
+        <div><dt>Admits</dt><dd>One person</dd></div>
+        <div><dt>Status</dt><dd>{{ status_badge(a.status) }}</dd></div>
+      </dl>
+    </div>
+    <div class="ticket-stub">
+      <div class="qr-frame"><img src="{{ url_for('public.ticket_qr', token=a.token) }}" width="220" height="220" alt="QR code for ticket {{ a.star_id }}"></div>
+      <p class="stub-note">Show this at the arrival desk. Can't scan? Give the code {{ a.star_id }}.</p>
+    </div>
+  </article>
+
+  <div class="actions no-print">
+    <a class="btn btn-primary" href="{{ url_for('public.ticket_image', token=a.token, download=1) }}">{{ icon('download') }}Save ticket image</a>
+    <a class="btn btn-ghost" href="{{ url_for('public.ticket_ics', token=a.token) }}">{{ icon('event') }}Add to calendar</a>
+    <button class="btn btn-ghost" type="button" data-print>{{ icon('print') }}Print</button>
+  </div>
+
+  <p class="mail-line no-print" id="mail-line" data-state="{{ mail }}" data-send="{{ url_for('public.ticket_send', token=a.token) }}"
+     data-status="{{ url_for('public.ticket_status', token=a.token) }}" role="status">
+    {{ icon('mail') }}<span>
+    {% if mail == 'sent' %}A copy was emailed to {{ a.email }}.
+    {% elif mail == 'failed' %}We couldn't email your ticket yet. We'll keep trying; meanwhile, save the image above. It works at the door.
+    {% else %}Emailing a copy to {{ a.email }}…{% endif %}</span>
+  </p>
+  <p class="fine no-print">Keep this page private: anyone with this code can check in as you. Lost it later? Use <a href="{{ url_for('public.find_ticket', slug=ev.slug) }}">Find my ticket</a>.</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sky.js') }}?v=9"></script>
+<script src="{{ url_for('static', filename='js/ticket.js') }}?v=9"></script>
+{% endblock %}

@@ -2,58 +2,65 @@
 {% from '_motifs.html' import time, status_badge, icon, monogram %}
 {% block title %}{{ a.full_name }}{% endblock %}
 {% block content %}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('admin.attendees') }}">Attendees</a><span aria-hidden="true">/</span><span>{{ a.full_name }}</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('admin.attendees', event_id=ev.id) }}">Attendees</a><span aria-hidden="true">/</span><span>{{ a.full_name }}</span></nav>
 <header class="page-head">
-  <div class="id-head">
-    {{ monogram(a.full_name) }}
-    <div><h1 class="page-title">{{ a.full_name }}</h1><p class="page-sub">{{ a.organization }}</p></div>
-  </div>
-  {{ status_badge(a.status) }}
+  <div class="id-head">{{ monogram(a.full_name) }}<div><h1 class="page-title">{{ a.full_name }}</h1><p class="page-sub">{{ a.organization }}{% if a.source == 'walk-in' %} · walk-in{% endif %}</p></div></div>
+  {% if a.status == 'CANCELLED' %}<span class="badge badge-bad">Cancelled</span>{% else %}{{ status_badge(a.status) }}{% endif %}
 </header>
 
 <div class="detail">
   <section class="tile">
-    <h2 class="tile-title">Registration</h2>
+    <h2 class="tile-title">Details</h2>
+    <form method="post" action="{{ url_for('admin.attendee_edit', event_id=ev.id, aid=a.id) }}" class="form form-dark kv-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="row2">
+        <div class="field"><label for="e-name">Full name</label><input id="e-name" name="full_name" value="{{ a.full_name }}" maxlength="120"></div>
+        <div class="field"><label for="e-email">Email</label><input id="e-email" name="email" type="email" value="{{ a.email }}" maxlength="254"></div>
+        <div class="field"><label for="e-org">School or group</label><input id="e-org" name="organization" value="{{ a.organization }}" maxlength="120"></div>
+        <div class="field"><label for="e-phone">Mobile</label><input id="e-phone" name="phone" type="tel" value="{{ a.phone }}" maxlength="40"></div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="submit">Save details</button>
+    </form>
     <dl class="kv">
-      <div><dt>Star ID</dt><dd class="tnum">{{ a.star_id }}</dd></div>
-      <div><dt>Email</dt><dd>{{ a.email }}</dd></div>
-      <div><dt>Contact number</dt><dd>{{ a.phone }}</dd></div>
+      <div><dt>Ticket code</dt><dd class="tnum">{{ a.star_id }}</dd></div>
       <div><dt>Registered</dt><dd>{{ time(a.registered_at) }}</dd></div>
-      <div><dt>Arrived</dt><dd>{{ time(a.checked_in_at) }}</dd></div>
-      <div><dt>Confirmation email</dt><dd>
-        {% if a.email_status == 'sent' %}Sent
-        {% elif a.email_status == 'saved_locally' %}Not sent, email is not configured
-        {% elif a.email_status == 'failed' %}Failed{% if a.email_error %}<span class="muted block">{{ a.email_error }}</span>{% endif %}
-        {% else %}Sending{% endif %}</dd></div>
+      <div><dt>Privacy consent</dt><dd>{% if a.consent_at %}{{ time(a.consent_at) }} (notice v{{ a.consent_version }}){% else %}<span class="warn-text">Not recorded</span> (registered before consent was collected){% endif %}</dd></div>
+      <div><dt>Checked in</dt><dd>{{ time(a.checked_in_at) }}{% if a.checked_in_by %} by {{ a.checked_in_by }}{% endif %}</dd></div>
+      {% for k, v in extra.items() %}<div><dt>{{ k }}</dt><dd>{{ v or '—' }}</dd></div>{% endfor %}
     </dl>
-    <div class="actions actions-left">
-      <form method="post" action="{{ url_for('admin.resend', attendee_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost" type="submit">{{ icon('mail') }}Resend confirmation</button></form>
+    <div class="actions">
+      <form method="post" action="{{ url_for('admin.resend', event_id=ev.id, aid=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost" type="submit">{{ icon('mail') }}Resend ticket</button></form>
       {% if a.status == 'INVALID' %}
-      <form method="post" action="{{ url_for('admin.set_validity', attendee_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="restore"><button class="btn btn-ghost" type="submit">Restore pass</button></form>
-      {% else %}
-      <form method="post" action="{{ url_for('admin.set_validity', attendee_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="invalidate"><button class="btn btn-danger" type="submit">Mark pass invalid</button></form>
+      <form method="post" action="{{ url_for('admin.validity', event_id=ev.id, aid=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="restore"><button class="btn btn-ghost" type="submit">Restore ticket</button></form>
+      {% elif a.status != 'CANCELLED' %}
+      <form method="post" action="{{ url_for('admin.validity', event_id=ev.id, aid=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="invalidate"><button class="btn btn-danger" type="submit">Mark ticket invalid</button></form>
+      <form method="post" action="{{ url_for('admin.cancel_registration', event_id=ev.id, aid=a.id) }}" data-confirm="Cancel {{ a.full_name }}'s registration? Their seat is freed and the ticket stops working."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger" type="submit">Cancel registration</button></form>
       {% endif %}
     </div>
   </section>
 
   <section class="tile tile-paper tile-pass">
-    <h2 class="tile-title">Celestial Pass</h2>
-    <div class="qr-frame"><img src="{{ url_for('public.pass_qr', token=a.token) }}" width="180" height="180" alt="QR code for {{ a.star_id }}"></div>
-    <div class="actions">
-      <a class="btn btn-ghost" href="{{ url_for('public.celestial_pass', token=a.token) }}" target="_blank" rel="noopener">{{ icon('external') }}Open pass</a>
-      <a class="btn btn-ghost" href="{{ url_for('public.pass_qr', token=a.token, download=1) }}">{{ icon('download') }}QR</a>
-    </div>
+    <h2 class="tile-title">Ticket</h2>
+    <div class="qr-frame"><img src="{{ url_for('public.ticket_qr', token=a.token) }}" width="180" height="180" alt="QR code for ticket {{ a.star_id }}"></div>
+    <div class="actions"><a class="btn btn-ghost" href="{{ url_for('public.ticket', token=a.token) }}" target="_blank" rel="noopener">{{ icon('external') }}Open ticket page</a></div>
   </section>
 
   <section class="tile tile-history">
-    <h2 class="tile-title">Scan history</h2>
+    <h2 class="tile-title">History</h2>
     <ul class="activity">
+      {% for m in mails %}
+      <li class="act act-{{ 'checked_in' if m.status == 'sent' else ('invalid' if m.status == 'failed' else 'duplicate') }}"><span class="act-icon" aria-hidden="true"></span>
+        <span class="act-main"><strong>{{ {'ticket':'Ticket email','resend':'Ticket re-sent','change':'Event update email','announcement':'Announcement'}[m.kind] }}: {{ m.status }}</strong>
+        <span class="muted">{% if m.last_error %}{{ m.last_error }}{% elif m.attempts %}{{ m.attempts }} attempt{{ 's' if m.attempts != 1 else '' }}{% endif %}</span></span>
+        <span class="act-time">{{ time(m.sent_at or m.created_at) }}</span></li>
+      {% endfor %}
       {% for h in history %}
       <li class="act act-{{ h.result | lower }}"><span class="act-icon" aria-hidden="true"></span>
-        <span class="act-main"><strong>{{ {'CHECKED_IN':'Star illuminated','DUPLICATE':'Already checked in','REVOKED':'Pass revoked','INVALID':'Unrecognized signal'}[h.result] }}</strong>
-        <span class="muted">{% if h.operator %}Scanned by {{ h.operator }}{% endif %}</span></span>
+        <span class="act-main"><strong>{{ {'CHECKED_IN':'Checked in','DUPLICATE':'Scanned again (already in)','REVOKED':'Scanned while revoked','INVALID':'Invalid','CANCELLED':'Scanned while cancelled','UNDONE':'Check-in undone','STATUS_CANCELLED':'Registration cancelled','STATUS_INVALID':'Ticket marked invalid','STATUS_REGISTERED':'Ticket restored','STATUS_CHECKED_IN':'Ticket restored'}.get(h.result, h.result) }}</strong>
+        <span class="muted">{% if h.operator %}by {{ h.operator }}{% endif %}</span></span>
         <span class="act-time">{{ time(h.scanned_at) }}</span></li>
-      {% else %}<li class="empty">This pass hasn't been scanned yet.</li>{% endfor %}
+      {% endfor %}
+      {% if not mails and not history %}<li class="empty">Nothing yet.</li>{% endif %}
     </ul>
   </section>
 </div>

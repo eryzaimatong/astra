@@ -1,0 +1,142 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import wordmark, ticks, icon %}
+{% block title %}{{ ev.title }}{% endblock %}
+{% block robots %}{% if ev.status == 'draft' %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
+{% block meta %}
+{% set desc = (ev.description or '')[:180] if ev.description else tf.when(ev.starts_at, ev.ends_at) ~ (' at ' ~ ev.venue if ev.venue else '') %}
+<meta name="description" content="{{ desc }}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ ev.title }} · {{ tf.date_short(ev.starts_at) }}">
+<meta property="og:description" content="{{ desc }}">
+<meta property="og:url" content="{{ config.BASE_URL }}{{ url_for('public.event_page', slug=ev.slug) }}">
+<meta property="og:image" content="{{ config.BASE_URL }}{{ url_for('public.banner', slug=ev.slug) if ev.banner else url_for('static', filename='og.png') }}">
+<meta name="twitter:card" content="summary_large_image">
+{% endblock %}
+{% block body_class %}page-split{% endblock %}
+{% block shell %}
+<main id="main" class="split">
+  <section class="plate {% if ev.banner %}plate-banner{% endif %}" aria-labelledby="ev-title">
+    {% if ev.banner %}<img class="plate-img" src="{{ url_for('public.banner', slug=ev.slug) }}" alt="" width="1600" height="900" fetchpriority="high">{% endif %}
+    <div class="sky" data-oy="0.36" data-sky data-n="{{ taken }}" data-animate="1"></div>
+    {{ ticks() }}
+    <a href="{{ url_for('public.home') }}" class="brand plate-brand" aria-label="ASTRA, all events">{{ wordmark() }}</a>
+    <div class="plate-copy">
+      {% if ev.status == 'draft' %}<p class="draft-flag">Draft preview. Only you can see this page.</p>{% endif %}
+      <h1 id="ev-title" class="headline headline-event">{{ ev.title }}</h1>
+      <dl class="chart-key">
+        <div><dt>When</dt><dd>{{ tf.date_long(ev.starts_at) }}<br>{{ tf.clock(ev.starts_at) }}{% if ev.ends_at %} – {{ tf.clock(ev.ends_at) }}{% endif %} PHT</dd></div>
+        {% if ev.venue %}<div><dt>Where</dt><dd>{{ ev.venue }}{% if ev.map_url %}<br><a href="{{ ev.map_url }}" target="_blank" rel="noopener noreferrer">Open map</a>{% endif %}</dd></div>{% endif %}
+        {% if seats is not none and state == 'open' %}<div><dt>Seats</dt><dd>{{ seats }} left</dd></div>{% endif %}
+      </dl>
+    </div>
+  </section>
+
+  <section class="paper" aria-labelledby="form-title">
+    <div class="paper-inner">
+      {% if ev.description %}<div class="ev-desc">{{ ev.description }}</div>{% endif %}
+
+      {% if notice %}<p class="form-summary" role="alert">{{ icon('warn') }}{{ notice[1] }}</p>{% endif %}
+
+      {% if state == 'open' or state == 'draft' %}
+      <h2 id="form-title" class="paper-title">Register</h2>
+      <p class="paper-lede">Takes about a minute. Your ticket appears on the next screen and is emailed to you.</p>
+      <form method="post" action="{{ url_for('public.event_page', slug=ev.slug) }}" novalidate class="form" id="register-form" data-busy="Registering…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="form_id" value="{{ form_id }}">
+        <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+        {% if errors %}<p class="form-summary" role="alert" tabindex="-1" id="err-summary">{{ icon('warn') }}Check {{ 'the field' if errors|length == 1 else errors|length ~ ' fields' }} marked below.</p>{% endif %}
+
+        {% macro field(name, label, type='text', autocomplete='', hint='', inputmode='', maxlength=120) %}
+        <div class="field {% if errors.get(name) %}has-error{% endif %}">
+          <label for="f-{{ name }}">{{ label }}</label>
+          <input id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"
+                 autocomplete="{{ autocomplete }}" required maxlength="{{ maxlength }}" {% if inputmode %}inputmode="{{ inputmode }}"{% endif %}
+                 {% if type == 'email' %}autocapitalize="off" spellcheck="false"{% endif %}
+                 aria-describedby="e-{{ name }}" {% if errors.get(name) %}aria-invalid="true"{% endif %}>
+          <p id="e-{{ name }}" class="field-msg" aria-live="polite">{% if errors.get(name) %}{{ errors[name] }}{% else %}{{ hint }}{% endif %}</p>
+        </div>
+        {% endmacro %}
+
+        {{ field('full_name', 'Full name', autocomplete='name', hint='As it should appear on your ticket.') }}
+        <div class="field {% if errors.get('email') %}has-error{% endif %}">
+          <label for="f-email">Email address</label>
+          <input id="f-email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false"
+                 value="{{ values.get('email', '') }}" required maxlength="254" aria-describedby="e-email" {% if errors.get('email') %}aria-invalid="true"{% endif %}>
+          <p id="e-email" class="field-msg" aria-live="polite">{% if errors.get('email') %}{{ errors['email'] }}{% else %}Your ticket is sent here. Check the spelling.{% endif %}</p>
+          {% if values.get('suggestion') %}
+          <div class="suggest">
+            <button class="btn btn-primary btn-sm" type="submit" name="use_email" value="{{ values.suggestion }}">Use {{ values.suggestion }}</button>
+            <label class="check"><input type="checkbox" name="email_confirmed" value="1"><span>No, {{ values.get('email') }} is correct</span></label>
+          </div>
+          {% endif %}
+        </div>
+        {{ field('organization', 'School, company or group', autocomplete='organization', hint='Write “Independent” if none.') }}
+        {{ field('phone', 'Mobile number', 'tel', 'tel', 'For example 0917 123 4567. Only the organizers see it.', 'tel', 40) }}
+
+        {% for f in fields %}{% set fname = 'x_' ~ f.id %}
+        <div class="field {% if errors.get(fname) %}has-error{% endif %}">
+          <label for="f-{{ fname }}">{{ f.label }}{% if not f.required %} <span class="opt">(optional)</span>{% endif %}</label>
+          {% if f.options %}
+          <select id="f-{{ fname }}" name="{{ fname }}" {% if f.required %}required{% endif %} aria-describedby="e-{{ fname }}">
+            <option value="">Choose one</option>
+            {% for o in f.options %}<option value="{{ o }}" {% if values.get(fname) == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+          </select>
+          {% else %}
+          <input id="f-{{ fname }}" name="{{ fname }}" value="{{ values.get(fname, '') }}" maxlength="200" {% if f.required %}required{% endif %} aria-describedby="e-{{ fname }}">
+          {% endif %}
+          <p id="e-{{ fname }}" class="field-msg" aria-live="polite">{{ errors.get(fname, '') }}</p>
+        </div>
+        {% endfor %}
+
+        <div class="consent {% if errors.get('consent') %}has-error{% endif %}">
+          <label class="check"><input type="checkbox" name="consent" value="1" aria-describedby="e-consent privacy" required {% if values.get('consent') %}checked{% endif %}>
+            <span>I agree to the privacy notice below.</span></label>
+          <p id="e-consent" class="field-msg" aria-live="polite">{{ errors.get('consent', '') }}</p>
+          <details id="privacy" class="privacy">
+            <summary>Privacy notice (Data Privacy Act of 2012)</summary>
+            <p><strong>What we collect:</strong> your name, email, school or group, mobile number{% if fields %}, and your answers above{% endif %}.</p>
+            <p><strong>Why:</strong> to register you, send your ticket and event updates, and check you in at the door.</p>
+            <p><strong>Who sees it:</strong> the organizers of {{ ev.title }} and their door staff. It isn't sold or shared with anyone else.</p>
+            <p><strong>How long:</strong> until the organizers finish their event records. To see, correct or delete your data, contact {{ ev.contact_email or 'the organizers' }}.</p>
+          </details>
+        </div>
+
+        <p class="sendto" id="sendto" hidden aria-live="polite">Your ticket goes to <strong></strong></p>
+        <button class="btn btn-primary btn-block" type="submit" id="submit-btn">Register and get my ticket</button>
+        <p class="fine">Already registered? <a href="{{ url_for('public.find_ticket', slug=ev.slug) }}">Find my ticket</a></p>
+      </form>
+
+      {% else %}
+      <div class="state-card state-{{ state }}" id="form-title">
+        {% if state == 'full' %}
+          <h2 class="paper-title">Event full</h2>
+          <p>All {{ ev.capacity }} seats are taken. If someone cancels, a seat opens here, so check back.</p>
+        {% elif state == 'cancelled' %}
+          <h2 class="paper-title">This event was cancelled</h2>
+          <p>Registered attendees were emailed. {% if ev.contact_email %}Questions? Write to <a href="mailto:{{ ev.contact_email }}">{{ ev.contact_email }}</a>.{% endif %}</p>
+        {% elif state == 'ended' %}
+          <h2 class="paper-title">This event has ended</h2>
+          <p>Thanks to everyone who came. Watch for the next one.</p>
+        {% elif state == 'closed' %}
+          <h2 class="paper-title">Registration is closed</h2>
+          <p>The organizers are no longer taking registrations for this event.</p>
+        {% elif state == 'not_open' %}
+          <h2 class="paper-title">Registration opens {{ tf.date_long(ev.reg_opens_at) }}</h2>
+          <p>Come back at {{ tf.clock(ev.reg_opens_at) }} PHT to register.</p>
+        {% elif state == 'reg_closed' %}
+          <h2 class="paper-title">Registration closed on {{ tf.date_long(ev.reg_closes_at) }}</h2>
+          <p>The deadline was {{ tf.clock(ev.reg_closes_at) }} PHT.</p>
+        {% endif %}
+        {% if state not in ('cancelled', 'ended') %}
+        <p class="fine">Already registered? <a href="{{ url_for('public.find_ticket', slug=ev.slug) }}">Find my ticket</a></p>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sky.js') }}?v=9"></script>
+<script src="{{ url_for('static', filename='js/register.js') }}?v=9"></script>
+{% endblock %}

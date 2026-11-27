@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import icon %}
+{% block title %}Find my ticket{% endblock %}
+{% block content %}
+<section class="sheet">
+  <div class="sheet-paper">
+    <p class="crumb"><a href="{{ url_for('public.event_page', slug=ev.slug) }}">{{ ev.title }}</a></p>
+    {% if done %}
+    <h1 class="paper-title">Check your inbox</h1>
+    <p class="paper-lede" role="status">If {{ email }} is registered for {{ ev.title }}, the ticket is on its way. It can take a few minutes.</p>
+    <ul class="tips">
+      <li>Look in Spam and in Gmail's Promotions tab.</li>
+      <li>Search your inbox for “{{ ev.title }}”.</li>
+      <li>Still nothing on event day? The help desk can check you in by name.</li>
+    </ul>
+    <a class="btn btn-ghost" href="{{ url_for('public.find_ticket', slug=ev.slug) }}">Try another email</a>
+    {% else %}
+    <h1 class="paper-title">Find my ticket</h1>
+    <p class="paper-lede">Enter the email you registered with and we'll send your ticket again.</p>
+    <form method="post" class="form" novalidate data-busy="Sending…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<p class="form-summary" role="alert">{{ icon('warn') }}{{ error }}</p>{% endif %}
+      <div class="field"><label for="f-email">Email address</label>
+        <input id="f-email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required maxlength="254"></div>
+      <button class="btn btn-primary btn-block" type="submit">Send my ticket</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/register.js') }}?v=9"></script>{% endblock %}

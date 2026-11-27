@@ -1,0 +1,18 @@
+{% extends 'admin/base.html' %}
+{% from '_motifs.html' import icon %}
+{% block title %}Email everyone · {{ ev.title }}{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1 class="page-title">Email everyone</h1>
+  <p class="page-sub">Sends to all {{ count }} active registrant{{ '' if count == 1 else 's' }}. Each email also includes their ticket link and the event details.</p></div></header>
+<form method="post" class="form form-dark narrow-form" novalidate data-busy="Queuing…" data-confirm="Send this message to {{ count }} people?">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="tile">
+    <div class="field {% if errors.subject %}has-error{% endif %}"><label for="s">Subject</label><input id="s" name="subject" maxlength="120" value="{{ values.get('subject', '') }}" placeholder="Venue moved to Room 204">
+      <p class="field-msg">{{ errors.subject or '' }}</p></div>
+    <div class="field {% if errors.message %}has-error{% endif %}"><label for="m">Message</label><textarea id="m" name="message" rows="8" maxlength="4000">{{ values.get('message', '') }}</textarea>
+      <p class="field-msg">{{ errors.message or 'Plain text. Line breaks are kept.' }}</p></div>
+    <button class="btn btn-primary" type="submit" {% if not count %}disabled{% endif %}>{{ icon('mail') }}Send to {{ count }}</button>
+  </section>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/register.js') }}?v=9"></script>{% endblock %}

@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Already registered{% endblock %}
+{% block content %}
+<section class="sheet">
+  <div class="sheet-paper">
+    <h1 class="paper-title">You're already registered</h1>
+    <p class="paper-lede">{{ email }} already has a ticket for {{ ev.title }}. You don't need to register again.</p>
+    <form method="post" action="{{ url_for('public.find_ticket', slug=ev.slug) }}" class="actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="email" value="{{ email }}">
+      <button class="btn btn-primary" type="submit">Email my ticket again</button>
+      <a class="btn btn-ghost" href="{{ url_for('public.event_page', slug=ev.slug) }}">Back to the event</a>
+    </form>
+    <p class="fine">Lost access to that inbox? At the event, the help desk can find you by name.</p>
+  </div>
+</section>
+{% endblock %}

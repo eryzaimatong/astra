@@ -1,13 +1,18 @@
-"""SQLite data layer for ASTRA."""
-import re
+"""Data layer: one schema that runs on SQLite (local/tests) and Postgres (production).
+
+SQL here uses `?` placeholders and portable syntax; `Conn` translates for Postgres.
+`init_db` is safe to run on every start: it creates what is missing and migrates the
+pre-multi-event schema (v1) in place without deleting data.
+"""
 import secrets
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from flask import current_app, g
 
-try:  # Postgres driver (used in production; SQLite is used locally and in tests)
+try:  # Postgres driver (production); SQLite is used locally and in tests
     import psycopg
     from psycopg.rows import dict_row
     INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg.errors.IntegrityError)
@@ -16,50 +21,111 @@ except ImportError:  # pragma: no cover
     INTEGRITY_ERRORS = (sqlite3.IntegrityError,)
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS attendees (
+CREATE TABLE IF NOT EXISTS organizers (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    star_id       TEXT NOT NULL UNIQUE,
-    token         TEXT NOT NULL UNIQUE,
-    full_name     TEXT NOT NULL,
     email         TEXT NOT NULL UNIQUE,
-    organization  TEXT NOT NULL,
-    phone         TEXT NOT NULL,
-    status        TEXT NOT NULL DEFAULT 'REGISTERED'
-                  CHECK (status IN ('REGISTERED','CHECKED_IN','INVALID')),
-    registered_at TEXT NOT NULL,
-    checked_in_at TEXT,
-    qr_png        BLOB,
-    email_status  TEXT NOT NULL DEFAULT 'pending',
-    email_error   TEXT
+    name          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    is_owner      INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    organizer_id   INTEGER NOT NULL REFERENCES organizers(id),
+    slug           TEXT NOT NULL UNIQUE,
+    title          TEXT NOT NULL,
+    description    TEXT NOT NULL DEFAULT '',
+    starts_at      TEXT NOT NULL,
+    ends_at        TEXT,
+    venue          TEXT NOT NULL DEFAULT '',
+    map_url        TEXT NOT NULL DEFAULT '',
+    capacity       INTEGER,
+    reg_opens_at   TEXT,
+    reg_closes_at  TEXT,
+    status         TEXT NOT NULL DEFAULT 'draft'
+                   CHECK (status IN ('draft','published','closed','cancelled')),
+    contact_email  TEXT NOT NULL DEFAULT '',
+    extra_fields   TEXT NOT NULL DEFAULT '[]',
+    staff_pin_hash TEXT,
+    banner         BLOB,
+    banner_type    TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attendees (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id        INTEGER REFERENCES events(id),
+    star_id         TEXT NOT NULL UNIQUE,
+    token           TEXT NOT NULL UNIQUE,
+    full_name       TEXT NOT NULL,
+    email           TEXT NOT NULL,
+    organization    TEXT NOT NULL,
+    phone           TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'REGISTERED'
+                    CHECK (status IN ('REGISTERED','CHECKED_IN','INVALID','CANCELLED')),
+    registered_at   TEXT NOT NULL,
+    checked_in_at   TEXT,
+    checked_in_by   TEXT,
+    qr_png          BLOB,
+    email_status    TEXT NOT NULL DEFAULT 'pending',
+    email_error     TEXT,
+    consent_at      TEXT,
+    consent_version TEXT,
+    extra           TEXT NOT NULL DEFAULT '{}',
+    source          TEXT NOT NULL DEFAULT 'online',
+    submit_key      TEXT,
+    cancelled_at    TEXT
 );
 CREATE TABLE IF NOT EXISTS checkins (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id    INTEGER,
     attendee_id INTEGER REFERENCES attendees(id),
     result      TEXT NOT NULL,
     scanned_at  TEXT NOT NULL,
     operator    TEXT,
     note        TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_checkins_time ON checkins(scanned_at DESC);
-CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS email_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    attendee_id     INTEGER REFERENCES attendees(id),
+    event_id        INTEGER,
+    kind            TEXT NOT NULL,
+    subject         TEXT,
+    body            TEXT,
+    status          TEXT NOT NULL DEFAULT 'queued',
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    claimed_at      TEXT,
+    sent_at         TEXT,
+    next_attempt_at TEXT
 );
+CREATE TABLE IF NOT EXISTS rate_limits (
+    key          TEXT PRIMARY KEY,
+    window_start INTEGER NOT NULL,
+    count        INTEGER NOT NULL
+)
 """
 
-DEFAULT_SETTINGS = {
-    "event_name": "ASTRA Seminar",
-    "event_date": "",
-    "event_venue": "",
+INDEXES = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_attendees_event_email ON attendees(event_id, email)",
+    "CREATE INDEX IF NOT EXISTS ix_attendees_event_status ON attendees(event_id, status)",
+    "CREATE INDEX IF NOT EXISTS ix_checkins_event ON checkins(event_id, id)",
+    "CREATE INDEX IF NOT EXISTS ix_email_due ON email_log(status, next_attempt_at)",
+    "CREATE INDEX IF NOT EXISTS ix_email_attendee ON email_log(attendee_id)",
+    "CREATE INDEX IF NOT EXISTS ix_events_organizer ON events(organizer_id)",
+]
+
+# Columns added after v1; used to migrate the original single-event database in place.
+ADDED_COLUMNS = {
+    "attendees": [("event_id", "INTEGER"), ("checked_in_by", "TEXT"), ("consent_at", "TEXT"),
+                  ("consent_version", "TEXT"), ("extra", "TEXT NOT NULL DEFAULT '{}'"),
+                  ("source", "TEXT NOT NULL DEFAULT 'online'"), ("submit_key", "TEXT"), ("cancelled_at", "TEXT"),
+                  ("qr_png", "BLOB")],
+    "checkins": [("event_id", "INTEGER")],
 }
 
 STAR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O/1/I/L
-STAR_ID_RE = re.compile(r"^AST-[A-Z0-9]{4}-[A-Z0-9]{4}$")
-QR_PREFIX = "ASTRA1."
-
-
-class DuplicateEmail(Exception):
-    pass
 
 
 def now_iso():
@@ -70,17 +136,15 @@ def is_postgres(target):
     return str(target).startswith(("postgres://", "postgresql://"))
 
 
-def _pg_schema():
-    return (SCHEMA.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
-                  .replace("attendee_id INTEGER", "attendee_id BIGINT")
-                  .replace("BLOB", "BYTEA"))
+def _pg(sql):
+    return (sql.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+               .replace("INTEGER REFERENCES", "BIGINT REFERENCES")
+               .replace("INTEGER NOT NULL REFERENCES", "BIGINT NOT NULL REFERENCES")
+               .replace("BLOB", "BYTEA"))
 
 
 class Conn:
-    """Thin wrapper giving SQLite and Postgres the same `execute(sql, args)` surface.
-
-    SQL in this module is written with `?` placeholders and portable syntax.
-    """
+    """Thin wrapper giving SQLite and Postgres the same `execute(sql, args)` surface."""
 
     def __init__(self, raw, pg):
         self.raw, self.pg = raw, pg
@@ -90,6 +154,13 @@ class Conn:
             return self.raw.execute(sql.replace("?", "%s"), tuple(args))
         return self.raw.execute(sql, args)
 
+    def one(self, sql, args=()):
+        r = self.execute(sql, args).fetchone()
+        return dict(r) if r is not None else None
+
+    def all(self, sql, args=()):
+        return [dict(r) for r in self.execute(sql, args).fetchall()]
+
     def close(self):
         self.raw.close()
 
@@ -97,13 +168,14 @@ class Conn:
 def connect(target):
     if is_postgres(target):
         if psycopg is None:
-            raise RuntimeError("psycopg is required for Postgres DATABASE_URL")
+            raise RuntimeError("psycopg is required for a Postgres DATABASE_URL")
         raw = psycopg.connect(target, autocommit=True, row_factory=dict_row, connect_timeout=10, prepare_threshold=None)
         return Conn(raw, True)
-    raw = sqlite3.connect(target, timeout=10, isolation_level=None)
+    raw = sqlite3.connect(target, timeout=15, isolation_level=None, check_same_thread=False)
     raw.row_factory = sqlite3.Row
     raw.execute("PRAGMA foreign_keys = ON")
     raw.execute("PRAGMA journal_mode = WAL")
+    raw.execute("PRAGMA busy_timeout = 15000")
     return Conn(raw, False)
 
 
@@ -119,20 +191,6 @@ def close_db(_exc=None):
         conn.close()
 
 
-def init_db(target):
-    conn = connect(target)
-    try:
-        if conn.pg:
-            for stmt in filter(None, (x.strip() for x in _pg_schema().split(";"))):
-                conn.execute(stmt)
-        else:
-            conn.raw.executescript(SCHEMA)
-        for k, v in DEFAULT_SETTINGS.items():
-            conn.execute("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (k, v))
-    finally:
-        conn.close()
-
-
 @contextmanager
 def tx(conn):
     conn.execute("BEGIN" if conn.pg else "BEGIN IMMEDIATE")
@@ -145,223 +203,115 @@ def tx(conn):
         conn.execute("COMMIT")
 
 
-# ---------- settings ----------
-def get_settings(conn):
-    out = dict(DEFAULT_SETTINGS)
-    for row in conn.execute("SELECT key, value FROM settings"):
-        out[row["key"]] = row["value"]
-    return out
+# ---------- schema & migration ----------
+def _columns(conn, table):
+    if conn.pg:
+        return {r["column_name"] for r in conn.all(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?", (table,))}
+    return {r["name"] for r in conn.all(f"PRAGMA table_info({table})")}
 
 
-def save_settings(conn, values):
+def _tables(conn):
+    if conn.pg:
+        return {r["table_name"] for r in conn.all(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()")}
+    return {r["name"] for r in conn.all("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def _sqlite_rebuild_attendees(conn):
+    """v1 SQLite had UNIQUE(email) and a narrower status CHECK; SQLite can only fix that by rebuilding."""
+    old_cols = _columns(conn, "attendees")
+    # keep checkins' FK pointing at "attendees" (not the renamed copy) and allow the swap
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("PRAGMA legacy_alter_table = ON")
     with tx(conn):
-        for k in DEFAULT_SETTINGS:
-            if k in values:
-                conn.execute(
-                    "INSERT INTO settings(key, value) VALUES (?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (k, values[k]),
-                )
+        conn.execute("ALTER TABLE attendees RENAME TO attendees_v1")
+        create = SCHEMA.split("CREATE TABLE IF NOT EXISTS attendees")[1].split("CREATE TABLE")[0].rstrip().rstrip(";")
+        conn.execute("CREATE TABLE attendees" + create)
+        keep = [c for c in _columns(conn, "attendees") if c in old_cols]
+        cols = ", ".join(keep)
+        conn.execute(f"INSERT INTO attendees ({cols}) SELECT {cols} FROM attendees_v1")
+        conn.execute("DROP TABLE attendees_v1")
+    conn.execute("PRAGMA legacy_alter_table = OFF")
+    conn.execute("PRAGMA foreign_keys = ON")
 
 
-# ---------- attendees ----------
-def _new_star_id():
+def migrate(conn):
+    """Bring any earlier ASTRA database up to the current schema. Additive and re-runnable."""
+    tables = _tables(conn)
+    if "attendees" in tables:
+        cols = _columns(conn, "attendees")
+        if not conn.pg and "event_id" not in cols:
+            _sqlite_rebuild_attendees(conn)
+        for table, added in ADDED_COLUMNS.items():
+            if table not in tables:
+                continue
+            have = _columns(conn, table)
+            for name, decl in added:
+                if name not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {_pg(decl) if conn.pg else decl}")
+        if conn.pg:
+            # v1 constraints: one registration per email across *all* events, and no CANCELLED status
+            conn.execute("ALTER TABLE attendees DROP CONSTRAINT IF EXISTS attendees_email_key")
+            conn.execute("ALTER TABLE attendees DROP CONSTRAINT IF EXISTS attendees_status_check")
+            conn.execute("ALTER TABLE attendees ADD CONSTRAINT attendees_status_check CHECK "
+                         "(status IN ('REGISTERED','CHECKED_IN','INVALID','CANCELLED'))")
+
+
+def init_db(target):
+    conn = connect(target)
+    try:
+        schema = _pg(SCHEMA) if conn.pg else SCHEMA
+        migrate(conn)
+        for stmt in filter(None, (s.strip() for s in schema.split(";"))):
+            conn.execute(stmt)
+        migrate(conn)  # adds columns to any table that pre-existed
+        for stmt in INDEXES:
+            conn.execute(stmt)
+    finally:
+        conn.close()
+
+
+def adopt_legacy_rows(conn, owner_id, legacy_title):
+    """v1 rows have no event. Attach them to a draft 'legacy' event the organizer must review."""
+    orphans = conn.one("SELECT COUNT(*) AS n FROM attendees WHERE event_id IS NULL")["n"]
+    if not orphans:
+        return None
+    with tx(conn):
+        now = now_iso()
+        slug = "legacy-" + secrets.token_hex(3)
+        ev = conn.one(
+            "INSERT INTO events(organizer_id, slug, title, description, starts_at, status, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?) RETURNING id",
+            (owner_id, slug, legacy_title or "ASTRA Seminar",
+             "Created automatically for registrations made before multi-event support. "
+             "Set the real date and venue, then publish.", now, "draft", now, now))
+        conn.execute("UPDATE attendees SET event_id = ? WHERE event_id IS NULL", (ev["id"],))
+        conn.execute("UPDATE checkins SET event_id = ? WHERE event_id IS NULL", (ev["id"],))
+    return ev["id"]
+
+
+# ---------- rate limiting (shared across serverless instances) ----------
+def hit(conn, key, limit, window_s):
+    """Count one attempt for `key` in a fixed window. Returns True while within `limit`."""
+    now = int(time.time())
+    start = now - now % window_s
+    row = conn.one(
+        "INSERT INTO rate_limits(key, window_start, count) VALUES (?, ?, 1) "
+        "ON CONFLICT(key) DO UPDATE SET "
+        " count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + 1 ELSE 1 END,"
+        " window_start = excluded.window_start "
+        "RETURNING count",
+        (key, start))
+    if secrets.randbelow(200) == 0:  # occasional cleanup of stale windows
+        conn.execute("DELETE FROM rate_limits WHERE window_start < ?", (now - 86400,))
+    return row["count"] <= limit
+
+
+def new_star_id():
     pick = lambda n: "".join(secrets.choice(STAR_ALPHABET) for _ in range(n))
     return f"AST-{pick(4)}-{pick(4)}"
 
 
 def new_token():
-    return secrets.token_urlsafe(18)  # 144 bits of randomness
-
-
-def create_attendee(conn, full_name, email, organization, phone):
-    email = email.strip().lower()
-    for _ in range(8):
-        star_id, token = _new_star_id(), new_token()
-        try:
-            cur = conn.execute(
-                "INSERT INTO attendees(star_id, token, full_name, email, organization, "
-                "phone, registered_at) VALUES (?,?,?,?,?,?,?) RETURNING id",
-                (star_id, token, full_name, email, organization, phone, now_iso()),
-            )
-            return get_by_id(conn, cur.fetchone()["id"])
-        except INTEGRITY_ERRORS:
-            if email_exists(conn, email):
-                raise DuplicateEmail(email)
-            continue  # star_id / token collision: regenerate
-    raise RuntimeError("Could not allocate a unique Star ID")
-
-
-def email_exists(conn, email):
-    return conn.execute(
-        "SELECT 1 FROM attendees WHERE email = ?", (email.strip().lower(),)
-    ).fetchone() is not None
-
-
-def get_by_id(conn, attendee_id):
-    return conn.execute("SELECT * FROM attendees WHERE id = ?", (attendee_id,)).fetchone()
-
-
-def get_by_token(conn, token):
-    return conn.execute("SELECT * FROM attendees WHERE token = ?", (token,)).fetchone()
-
-
-def get_by_star_id(conn, star_id):
-    return conn.execute("SELECT * FROM attendees WHERE star_id = ?", (star_id,)).fetchone()
-
-
-def set_qr_png(conn, attendee_id, png):
-    conn.execute("UPDATE attendees SET qr_png = ? WHERE id = ?", (png, attendee_id))
-
-
-def set_email_status(conn, attendee_id, status, error=None):
-    conn.execute(
-        "UPDATE attendees SET email_status = ?, email_error = ? WHERE id = ?",
-        (status, error, attendee_id),
-    )
-
-
-def set_valid(conn, attendee_id, valid):
-    """Void (INVALID) or restore an attendee."""
-    row = get_by_id(conn, attendee_id)
-    if row is None:
-        return None
-    if valid:
-        new = "CHECKED_IN" if row["checked_in_at"] else "REGISTERED"
-    else:
-        new = "INVALID"
-    conn.execute("UPDATE attendees SET status = ? WHERE id = ?", (new, attendee_id))
-    return new
-
-
-def stats(conn):
-    row = conn.execute(
-        "SELECT "
-        " SUM(CASE WHEN status='REGISTERED' THEN 1 ELSE 0 END) AS pending,"
-        " SUM(CASE WHEN status='CHECKED_IN' THEN 1 ELSE 0 END) AS checked_in,"
-        " SUM(CASE WHEN status='INVALID' THEN 1 ELSE 0 END)    AS invalid "
-        "FROM attendees"
-    ).fetchone()
-    pending, checked, invalid = int(row["pending"] or 0), int(row["checked_in"] or 0), int(row["invalid"] or 0)
-    total = pending + checked
-    return {
-        "total": total,
-        "checked_in": checked,
-        "pending": pending,
-        "invalid": invalid,
-        "percent": round(checked * 100 / total, 1) if total else 0.0,
-    }
-
-
-def count_all(conn):
-    return int(conn.execute("SELECT COUNT(*) AS n FROM attendees").fetchone()["n"])
-
-
-def rank_of(conn, attendee_id):
-    """0-based position of an attendee in registration order (drives the star chart)."""
-    return int(conn.execute("SELECT COUNT(*) AS n FROM attendees WHERE id < ?", (attendee_id,)).fetchone()["n"])
-
-
-def sky_rows(conn):
-    return [dict(r) for r in conn.execute("SELECT id, full_name, status FROM attendees ORDER BY id").fetchall()]
-
-
-def arrival_times(conn):
-    rows = conn.execute("SELECT scanned_at FROM checkins WHERE result = 'CHECKED_IN' ORDER BY scanned_at").fetchall()
-    return [r["scanned_at"] for r in rows]
-
-
-def org_breakdown(conn, limit=6):
-    rows = conn.execute(
-        "SELECT MIN(organization) AS name, COUNT(*) AS total,"
-        " SUM(CASE WHEN status='CHECKED_IN' THEN 1 ELSE 0 END) AS arrived "
-        "FROM attendees WHERE status <> 'INVALID' "
-        "GROUP BY LOWER(organization) ORDER BY COUNT(*) DESC, MIN(organization) LIMIT ?",
-        (limit,),
-    ).fetchall()
-    return [{"name": r["name"], "total": int(r["total"]), "arrived": int(r["arrived"] or 0)} for r in rows]
-
-
-def status_counts(conn):
-    st = stats(conn)
-    return {"ALL": st["total"] + st["invalid"], "REGISTERED": st["pending"],
-            "CHECKED_IN": st["checked_in"], "INVALID": st["invalid"]}
-
-
-def recent_activity(conn, limit=10):
-    rows = conn.execute(
-        "SELECT c.id, c.result, c.scanned_at, c.operator, a.full_name, a.star_id, a.organization "
-        "FROM checkins c LEFT JOIN attendees a ON a.id = c.attendee_id "
-        "ORDER BY c.id DESC LIMIT ?",
-        (limit,),
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def attendee_history(conn, attendee_id):
-    return conn.execute(
-        "SELECT * FROM checkins WHERE attendee_id = ? ORDER BY id DESC", (attendee_id,)
-    ).fetchall()
-
-
-def search(conn, q="", status=""):
-    sql, args = "SELECT * FROM attendees WHERE 1=1", []
-    if status in ("REGISTERED", "CHECKED_IN", "INVALID"):
-        sql += " AND status = ?"
-        args.append(status)
-    q = (q or "").strip()
-    if q:
-        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        sql += (
-            " AND (LOWER(full_name) LIKE ? ESCAPE '\\' OR LOWER(email) LIKE ? ESCAPE '\\' OR"
-            " LOWER(organization) LIKE ? ESCAPE '\\' OR LOWER(star_id) LIKE ? ESCAPE '\\'"
-            " OR LOWER(phone) LIKE ? ESCAPE '\\')"
-        )
-        args += [like.lower()] * 5
-    sql += " ORDER BY registered_at DESC, id DESC"
-    return conn.execute(sql, args).fetchall()
-
-
-# ---------- check-in ----------
-def normalise_code(code):
-    code = (code or "").strip()
-    if code.startswith(QR_PREFIX):
-        return "token", code[len(QR_PREFIX):]
-    if STAR_ID_RE.match(code.upper()):
-        return "star_id", code.upper()
-    return "unknown", code
-
-
-def check_in(conn, code, operator=None):
-    """Verify a scanned code and mark the attendee CHECKED_IN exactly once.
-
-    Returns {"result": CHECKED_IN | DUPLICATE | REVOKED | INVALID, "attendee": row|None}.
-    """
-    kind, value = normalise_code(code)
-    with tx(conn):
-        row = None
-        if kind == "token" and 0 < len(value) <= 128:
-            row = get_by_token(conn, value)
-        elif kind == "star_id":
-            row = get_by_star_id(conn, value)
-
-        if row is None:
-            result = "INVALID"
-        elif row["status"] == "INVALID":
-            result = "REVOKED"
-        else:
-            cur = conn.execute(
-                "UPDATE attendees SET status='CHECKED_IN', checked_in_at=? "
-                "WHERE id=? AND status='REGISTERED'",
-                (now_iso(), row["id"]),
-            )
-            result = "CHECKED_IN" if cur.rowcount == 1 else "DUPLICATE"
-            row = get_by_id(conn, row["id"])
-
-        conn.execute(
-            "INSERT INTO checkins(attendee_id, result, scanned_at, operator, note) "
-            "VALUES (?,?,?,?,?)",
-            (row["id"] if row else None, result, now_iso(), operator,
-             None if row else "unrecognised code (%d chars)" % len(code or "")),
-        )
-    return {"result": result, "attendee": row}
+    return secrets.token_urlsafe(18)  # 144 bits

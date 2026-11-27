@@ -1,0 +1,75 @@
+{% extends 'admin/base.html' %}
+{% from '_motifs.html' import icon %}
+{% block title %}{{ 'Edit ' ~ ev.title if ev else 'Create event' }}{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <h1 class="page-title">{{ 'Edit event' if ev else 'Create event' }}</h1>
+  <p class="page-sub">Times are Philippine time (PHT). {% if ev %}Changes show on the public page right away.{% else %}Save as a draft to preview before publishing.{% endif %}</p>
+</div></header>
+
+<form method="post" class="form form-dark ev-form" enctype="multipart/form-data" novalidate data-busy="Saving…">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if errors %}<p class="form-summary form-summary-dark" role="alert">{{ icon('warn') }}Fix {{ 'the field' if errors|length == 1 else errors|length ~ ' fields' }} marked below.</p>{% endif %}
+
+  {% macro f(name, label, type='text', hint='', attrs='') %}
+  <div class="field {% if errors.get(name) %}has-error{% endif %}">
+    <label for="f-{{ name }}">{{ label }}</label>
+    <input id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.get(name) if values.get(name) is not none else '' }}" aria-describedby="h-{{ name }}" {{ attrs|safe }} {% if errors.get(name) %}aria-invalid="true"{% endif %}>
+    <p class="field-msg" id="h-{{ name }}">{{ errors.get(name) or hint }}</p>
+  </div>
+  {% endmacro %}
+
+  <section class="tile">
+    <h2 class="tile-title">The basics</h2>
+    {{ f('title', 'Event title', hint='Shown on the page, the ticket and in emails.', attrs='required maxlength=120') }}
+    <div class="field"><label for="f-description">Description <span class="opt">(optional)</span></label>
+      <textarea id="f-description" name="description" rows="5" maxlength="4000">{{ values.get('description') or '' }}</textarea>
+      <p class="field-msg">What people will learn or do. Plain text; line breaks are kept.</p></div>
+    <div class="row2">
+      {{ f('starts_at', 'Starts', 'datetime-local', attrs='required') }}
+      {{ f('ends_at', 'Ends (optional)', 'datetime-local') }}
+    </div>
+    {{ f('venue', 'Venue', hint='For example: Room 101, Melchor Hall, UP Diliman') }}
+    {{ f('map_url', 'Map link (optional)', 'url', 'Paste a Google Maps share link.') }}
+    <div class="field {% if errors.get('banner') %}has-error{% endif %}"><label for="f-banner">Banner image <span class="opt">(optional)</span></label>
+      <input id="f-banner" name="banner" type="file" accept="image/jpeg,image/png,image/webp">
+      <p class="field-msg">{{ errors.get('banner') or 'Wide image, under 4 MB. Used on the page and in link previews.' }}</p></div>
+  </section>
+
+  <section class="tile">
+    <h2 class="tile-title">Registration</h2>
+    <div class="row2">
+      {{ f('capacity', 'Seats (optional)', 'number', 'Blank means no limit.', 'min=1 inputmode=numeric') }}
+      {{ f('contact_email', 'Contact email', 'email', 'Replies to ticket emails go here.') }}
+    </div>
+    <div class="row2">
+      {{ f('reg_opens_at', 'Registration opens (optional)', 'datetime-local', 'Blank means open as soon as published.') }}
+      {{ f('reg_closes_at', 'Registration closes (optional)', 'datetime-local', 'Blank means open until the event ends.') }}
+    </div>
+    <div class="field"><label for="f-extra_fields">Extra questions <span class="opt">(optional)</span></label>
+      <textarea id="f-extra_fields" name="extra_fields" rows="3" maxlength="1600" placeholder="Year level*: 1st | 2nd | 3rd | 4th&#10;T-shirt size">{{ values.get('extra_fields') or '' }}</textarea>
+      <p class="field-msg">One per line. End with * to make it required. Add “: a | b | c” for a choice list. Up to 8.</p></div>
+    {{ f('slug', 'Link name', hint='Your link: ' ~ config.BASE_URL ~ '/e/' ~ (values.get('slug') or 'made-from-the-title') ~ '. Changing it breaks links already shared.', attrs='maxlength=60 autocapitalize=off spellcheck=false') }}
+  </section>
+
+  <section class="tile">
+    <h2 class="tile-title">Door and status</h2>
+    {{ f('staff_pin', 'Door PIN for staff' ~ (' (leave blank to keep the current one)' if ev and ev.staff_pin_hash else ''), 'text', '6 to 10 digits. Staff enter it on the door sign-in page to scan tickets for this event only.', 'inputmode=numeric autocomplete=off maxlength=10') }}
+    <fieldset class="field radios">
+      <legend>Status</legend>
+      {% for val, label, hint in [('draft','Draft','Only you can see the page.'),('published','Published','Anyone with the link can register.'),('closed','Closed','Page stays up, registration stops.'),('cancelled','Cancelled','Shows a cancelled notice.')] %}
+      <label class="check"><input type="radio" name="status" value="{{ val }}" {% if (values.get('status') or 'draft') == val %}checked{% endif %}><span><b>{{ label }}</b> {{ hint }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% if ev %}
+    <label class="check"><input type="checkbox" name="notify" value="1" checked><span>If the date, time, venue or status changes, email everyone who registered.</span></label>
+    {% endif %}
+  </section>
+
+  <div class="actions">
+    <button class="btn btn-primary" type="submit">{{ 'Save changes' if ev else 'Create event' }}</button>
+    <a class="btn btn-ghost" href="{{ url_for('admin.event_dashboard', event_id=ev.id) if ev else url_for('admin.home') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/register.js') }}?v=9"></script>{% endblock %}

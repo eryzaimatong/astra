@@ -1,229 +1,360 @@
-"""Organizer-only routes: login, Mission Control, attendees, scanner, settings, JSON API."""
+"""Organizer pages. Every event route goes through auth.own_event, which 404s for other organizers' events."""
 import csv
-import hmac
 import io
-import time
-from functools import wraps
+import json
 
-from flask import (Blueprint, Response, abort, current_app, flash, jsonify, redirect,
-                   render_template, request, session, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, redirect, render_template, request, session,
+                   url_for)
 
+from . import auth, mailq, registry
 from . import db as dbm
-from . import mailer
-from .public import pass_url
-from .qr import qr_png_bytes
+from . import events as evs
+from .auth import current_organizer, organizer_required, own_event, owner_required
+from .timefmt import to_local_input
+from .validation import clean_name, clean_text, normalize_email, normalize_phone
 
 bp = Blueprint("admin", __name__)
-
-_attempts = {}  # ip -> [count, window_start]
-MAX_ATTEMPTS, WINDOW = 5, 300
-
-
-def login_required(view):
-    @wraps(view)
-    def wrapped(*a, **kw):
-        if not session.get("admin"):
-            if request.path.startswith("/api/"):
-                return jsonify(error="Organizer sign-in required."), 401
-            return redirect(url_for("admin.login", next=request.full_path.rstrip("?")))
-        return view(*a, **kw)
-    return wrapped
 
 
 def _safe_next(target):
     return target if target and target.startswith("/") and not target.startswith("//") else None
 
 
-def _throttled(ip):
-    rec = _attempts.get(ip)
-    if rec and time.time() - rec[1] > WINDOW:
-        _attempts.pop(ip, None)
-        rec = None
-    return bool(rec and rec[0] >= MAX_ATTEMPTS)
-
-
 @bp.route("/admin/login", methods=["GET", "POST"])
 def login():
-    cfg = current_app.config
-    error = None
-    if request.method == "POST":
-        ip = request.remote_addr or "?"
-        if not cfg["ADMIN_PASSWORD"]:
-            error = "Organizer login is not configured. Set ADMIN_PASSWORD in the .env file."
-        elif _throttled(ip):
-            error = "Too many attempts. Please wait a few minutes and try again."
-        else:
-            ok_user = hmac.compare_digest(request.form.get("username", ""), cfg["ADMIN_USERNAME"])
-            ok_pass = hmac.compare_digest(request.form.get("password", ""), cfg["ADMIN_PASSWORD"])
-            if ok_user and ok_pass:
-                _attempts.pop(ip, None)
-                session.clear()
-                session["admin"] = cfg["ADMIN_USERNAME"]
-                return redirect(_safe_next(request.args.get("next")) or url_for("admin.dashboard"))
-            rec = _attempts.setdefault(ip, [0, time.time()])
-            rec[0] += 1
-            error = "Those credentials were not recognized."
-        return render_template("admin/login.html", error=error), 401
-    if session.get("admin"):
-        return redirect(url_for("admin.dashboard"))
-    return render_template("admin/login.html", error=None)
+    if request.method == "GET":
+        if current_organizer():
+            return redirect(url_for("admin.home"))
+        return render_template("admin/login.html", error=None)
+    ident = (request.form.get("email") or request.form.get("username") or "").strip().lower()
+    conn = dbm.get_db()
+    if not conn.one("SELECT id FROM organizers LIMIT 1"):
+        return render_template("admin/login.html", error="Sign-in isn't set up yet. Set ADMIN_EMAIL and ADMIN_PASSWORD on the server."), 503
+    if not dbm.hit(conn, f"login:{ident}:{auth.client_ip()}", *auth.LOGIN_LIMIT):
+        return render_template("admin/login.html", error="Too many attempts. Wait 15 minutes, then try again."), 429
+    org = auth.verify_login(conn, ident, request.form.get("password", ""))
+    if not org:
+        return render_template("admin/login.html", error="That email and password don't match an organizer account."), 401
+    session.clear()
+    session["org_id"] = org["id"]
+    return redirect(_safe_next(request.args.get("next")) or url_for("admin.home"), 303)
 
 
 @bp.route("/admin/logout", methods=["POST"])
 def logout():
     session.clear()
-    return redirect(url_for("admin.login"))
+    return redirect(url_for("admin.login"), 303)
 
 
-# ---------- Mission Control ----------
 @bp.route("/admin")
-@login_required
-def dashboard():
+@organizer_required
+def home():
     conn = dbm.get_db()
-    return render_template("admin/dashboard.html", s=dbm.stats(conn),
-                           activity=dbm.recent_activity(conn, 8), active="dashboard")
+    rows = conn.all("SELECT * FROM events WHERE organizer_id = ? ORDER BY starts_at DESC", (current_organizer()["id"],))
+    cards = []
+    for ev in rows:
+        s = registry.stats(conn, ev["id"])
+        cards.append({"ev": ev, "s": s, "state": evs.state(ev, s["total"])})
+    return render_template("admin/events.html", cards=cards, active="events")
 
 
-def _dashboard_payload(conn):
-    return {
-        "stats": dbm.stats(conn),
-        "activity": dbm.recent_activity(conn, 8),
-        "sky": dbm.sky_rows(conn),
-        "arrivals": dbm.arrival_times(conn),
-        "orgs": dbm.org_breakdown(conn),
-    }
+# ---------- event create / edit ----------
+def _form_values(ev):
+    if not ev:
+        return {"status": "draft"}
+    v = dict(ev)
+    for k in ("starts_at", "ends_at", "reg_opens_at", "reg_closes_at"):
+        v[k] = to_local_input(ev[k])
+    v["extra_fields"] = evs.fields_to_text(ev["extra_fields"])
+    v["capacity"] = ev["capacity"] or ""
+    return v
 
 
-@bp.route("/api/summary")
-@login_required
-def api_summary():
-    return jsonify(_dashboard_payload(dbm.get_db()))
+@bp.route("/admin/events/new", methods=["GET", "POST"])
+@organizer_required
+def event_new():
+    if request.method == "GET":
+        return render_template("admin/event_form.html", ev=None, values=_form_values(None), errors={}, active="new")
+    conn = dbm.get_db()
+    v, errors = evs.read_form(request.form, conn, request.files)
+    if errors:
+        return render_template("admin/event_form.html", ev=None, values=dict(request.form), errors=errors, active="new"), 422
+    eid = evs.save(conn, current_organizer()["id"], v)
+    flash("Event created." + (" It's live: share the link below." if v["status"] == "published" else " It's a draft until you publish it."), "ok")
+    return redirect(url_for("admin.event_dashboard", event_id=eid), 303)
 
 
-# ---------- attendees ----------
-@bp.route("/admin/attendees")
-@login_required
-def attendees():
-    q, status = request.args.get("q", ""), request.args.get("status", "")
-    rows = dbm.search(dbm.get_db(), q, status)
-    return render_template("admin/attendees.html", rows=rows, q=q, status=status, active="attendees",
-                           counts=dbm.status_counts(dbm.get_db()))
+@bp.route("/admin/events/<int:event_id>/edit", methods=["GET", "POST"])
+@organizer_required
+def event_edit(event_id):
+    ev = own_event(event_id)
+    if request.method == "GET":
+        return render_template("admin/event_form.html", ev=ev, values=_form_values(ev), errors={}, active="edit")
+    conn = dbm.get_db()
+    v, errors = evs.read_form(request.form, conn, request.files, existing=ev)
+    if errors:
+        return render_template("admin/event_form.html", ev=ev, values=dict(request.form), errors=errors, active="edit"), 422
+    evs.save(conn, ev["organizer_id"], v, existing=ev)
+    changed = any(v[k] != ev[k] for k in ("starts_at", "ends_at", "venue")) or (v["status"] == "cancelled" != ev["status"])
+    sent = 0
+    if request.form.get("notify") and changed:
+        sent = mailq.queue_many(conn, event_id, "change")
+    flash("Saved." + (f" {sent} registrant{'s' if sent != 1 else ''} will be emailed about the change." if sent else ""), "ok")
+    return redirect(url_for("admin.event_dashboard", event_id=event_id), 303)
+
+
+@bp.route("/admin/events/<int:event_id>/status", methods=["POST"])
+@organizer_required
+def event_status(event_id):
+    ev = own_event(event_id)
+    status = request.form.get("status")
+    if status not in evs.STATUSES:
+        abort(400)
+    conn = dbm.get_db()
+    conn.execute("UPDATE events SET status = ?, updated_at = ? WHERE id = ?", (status, dbm.now_iso(), event_id))
+    sent = 0
+    if status == "cancelled" and request.form.get("notify"):
+        sent = mailq.queue_many(conn, event_id, "change")
+    label = {"published": "Published. Registration is open.", "closed": "Registration closed.",
+             "cancelled": "Event cancelled.", "draft": "Moved back to draft. The public page is hidden."}[status]
+    flash(label + (f" {sent} registrants will be emailed." if sent else ""), "ok")
+    return redirect(url_for("admin.event_dashboard", event_id=event_id), 303)
+
+
+# ---------- per-event pages ----------
+@bp.route("/admin/events/<int:event_id>")
+@organizer_required
+def event_dashboard(event_id):
+    ev = own_event(event_id)
+    conn = dbm.get_db()
+    s = registry.stats(conn, event_id)
+    return render_template("admin/dashboard.html", ev=ev, s=s, state=evs.state(ev, s["total"]),
+                           activity=registry.activity(conn, event_id), mail=mailq.backlog(conn, event_id),
+                           public_url=current_app.config["BASE_URL"] + url_for("public.event_page", slug=ev["slug"]),
+                           door_url=current_app.config["BASE_URL"] + url_for("public.staff_login", slug=ev["slug"]),
+                           active="overview")
+
+
+@bp.route("/admin/events/<int:event_id>/attendees")
+@organizer_required
+def attendees(event_id):
+    ev = own_event(event_id)
+    conn = dbm.get_db()
+    q, status, view = request.args.get("q", ""), request.args.get("status", ""), request.args.get("view", "")
+    return render_template("admin/attendees.html", ev=ev, rows=registry.search_all(conn, event_id, q, status, view),
+                           q=q, status=status, view=view, counts=registry.counts(conn, event_id), active="attendees")
 
 
 def _csv_safe(v):
     v = "" if v is None else str(v)
-    return "'" + v if v[:1] in "=+-@\t\r" else v  # neutralise spreadsheet formula injection
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
-@bp.route("/admin/attendees.csv")
-@login_required
-def attendees_csv():
-    rows = dbm.search(dbm.get_db(), request.args.get("q", ""), request.args.get("status", ""))
+@bp.route("/admin/events/<int:event_id>/attendees.csv")
+@organizer_required
+def attendees_csv(event_id):
+    ev = own_event(event_id)
+    conn = dbm.get_db()
+    rows = registry.search_all(conn, event_id, request.args.get("q", ""), request.args.get("status", ""), request.args.get("view", ""))
+    labels = [f["label"] for f in evs.fields_of(ev)]
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["star_id", "full_name", "email", "organization", "phone", "status",
-                "registered_at_utc", "checked_in_at_utc"])
+    w.writerow(["star_id", "full_name", "email", "organization", "phone", "status", "source", "registered_at_utc",
+                "checked_in_at_utc", "checked_in_by", "consent_at_utc"] + labels)
     for r in rows:
-        w.writerow([_csv_safe(r[k]) for k in ("star_id", "full_name", "email", "organization",
-                                               "phone", "status", "registered_at", "checked_in_at")])
-    return Response(buf.getvalue(), mimetype="text/csv",
-                    headers={"Content-Disposition": "attachment; filename=astra-attendees.csv"})
+        extra = json.loads(r["extra"] or "{}")
+        w.writerow([_csv_safe(r[k]) for k in ("star_id", "full_name", "email", "organization", "phone", "status", "source",
+                                              "registered_at", "checked_in_at", "checked_in_by", "consent_at")]
+                   + [_csv_safe(extra.get(lb, "")) for lb in labels])
+    return Response("﻿" + buf.getvalue(), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename={ev['slug']}-attendees.csv"})
 
 
-def _get_or_404(attendee_id):
-    row = dbm.get_by_id(dbm.get_db(), attendee_id)
-    if row is None:
+def _attendee(event_id, aid):
+    a = dbm.get_db().one("SELECT * FROM attendees WHERE id = ? AND event_id = ?", (aid, event_id))
+    if not a:
         abort(404)
-    return row
+    return a
 
 
-@bp.route("/admin/attendees/<int:attendee_id>")
-@login_required
-def attendee_detail(attendee_id):
-    a = _get_or_404(attendee_id)
+@bp.route("/admin/events/<int:event_id>/attendees/<int:aid>")
+@organizer_required
+def attendee(event_id, aid):
+    ev = own_event(event_id)
+    a = _attendee(event_id, aid)
     conn = dbm.get_db()
-    return render_template("admin/attendee.html", a=a, history=dbm.attendee_history(conn, a["id"]),
-                           rank=dbm.rank_of(conn, a["id"]), active="attendees")
+    return render_template("admin/attendee.html", ev=ev, a=a, extra=json.loads(a["extra"] or "{}"),
+                           history=conn.all("SELECT * FROM checkins WHERE attendee_id = ? ORDER BY id DESC", (aid,)),
+                           mails=conn.all("SELECT * FROM email_log WHERE attendee_id = ? ORDER BY id DESC", (aid,)),
+                           active="attendees")
 
 
-@bp.route("/admin/attendees/<int:attendee_id>/validity", methods=["POST"])
-@login_required
-def set_validity(attendee_id):
-    a = _get_or_404(attendee_id)
-    valid = request.form.get("action") == "restore"
-    dbm.set_valid(dbm.get_db(), a["id"], valid)
-    flash("Pass restored." if valid else "Pass marked invalid. It will no longer check in.", "ok")
-    return redirect(url_for("admin.attendee_detail", attendee_id=a["id"]))
-
-
-@bp.route("/admin/attendees/<int:attendee_id>/resend", methods=["POST"])
-@login_required
-def resend(attendee_id):
-    a = _get_or_404(attendee_id)
+@bp.route("/admin/events/<int:event_id>/attendees/<int:aid>/resend", methods=["POST"])
+@organizer_required
+def resend(event_id, aid):
+    own_event(event_id)
+    a = _attendee(event_id, aid)
     conn = dbm.get_db()
-    cfg = dict(current_app.config)
-    cfg["MAIL_ASYNC"] = False
-    status, err = mailer.queue_confirmation(cfg, a, dbm.get_settings(conn),
-                                            qr_png_bytes(a["token"]), pass_url(a["token"]))
-    if status == "sent":
-        flash("Confirmation email sent.", "ok")
-    elif status == "saved_locally":
-        flash("SMTP is not configured, so the email was saved to instance/outbox instead of sent.", "warn")
+    mailq.queue(conn, a["id"], event_id, "resend")
+    out = mailq.process(dict(current_app.config), conn, limit=2, attendee_id=a["id"])
+    if out["sent"]:
+        flash("Ticket email sent.", "ok")
+    elif out["capped"]:
+        flash("Today's email limit is reached. The ticket is queued and will go out automatically.", "warn")
     else:
-        flash("Email failed: " + (err or "unknown error"), "error")
-    return redirect(url_for("admin.attendee_detail", attendee_id=a["id"]))
+        flash("The email couldn't be sent. It's queued and will be retried. Check Email delivery for the reason.", "error")
+    return redirect(url_for("admin.attendee", event_id=event_id, aid=aid), 303)
 
 
-# ---------- arrival verification ----------
-@bp.route("/admin/scan")
-@login_required
-def scan():
-    return render_template("admin/scan.html", s=dbm.stats(dbm.get_db()), active="scan")
+@bp.route("/admin/events/<int:event_id>/attendees/<int:aid>/cancel", methods=["POST"])
+@organizer_required
+def cancel_registration(event_id, aid):
+    own_event(event_id)
+    registry.set_status(dbm.get_db(), event_id, _attendee(event_id, aid)["id"], "CANCELLED", current_organizer()["email"])
+    flash("Registration cancelled. The seat is free and the ticket will no longer scan.", "ok")
+    return redirect(url_for("admin.attendee", event_id=event_id, aid=aid), 303)
 
 
-MESSAGES = {
-    "CHECKED_IN": ("Star Illuminated", "Arrival verified. Welcome in."),
-    "DUPLICATE": ("Already Checked In", "This pass has already been used."),
-    "REVOKED": ("Pass Revoked", "This pass was marked invalid by an organizer. Do not admit; refer to a supervisor."),
-    "INVALID": ("Unrecognized Signal", "This code does not match any registered attendee."),
-}
+@bp.route("/admin/events/<int:event_id>/attendees/<int:aid>/validity", methods=["POST"])
+@organizer_required
+def validity(event_id, aid):
+    own_event(event_id)
+    a = _attendee(event_id, aid)
+    action = "RESTORE" if request.form.get("action") == "restore" else "INVALID"
+    registry.set_status(dbm.get_db(), event_id, a["id"], action, current_organizer()["email"])
+    flash("Ticket restored." if action == "RESTORE" else "Ticket marked invalid. It will be rejected at the door.", "ok")
+    return redirect(url_for("admin.attendee", event_id=event_id, aid=aid), 303)
 
 
-@bp.route("/api/scan", methods=["POST"])
-@login_required
-def api_scan():
-    payload = request.get_json(silent=True) or {}
-    code = payload.get("code")
-    if not isinstance(code, str) or not code.strip() or len(code) > 200:
-        return jsonify(error="No code received."), 400
+@bp.route("/admin/events/<int:event_id>/attendees/<int:aid>/edit", methods=["POST"])
+@organizer_required
+def attendee_edit(event_id, aid):
+    own_event(event_id)
+    a = _attendee(event_id, aid)
+    name = clean_name(request.form.get("full_name", ""))
+    email = normalize_email(request.form.get("email", ""))
+    phone = normalize_phone(request.form.get("phone", "")) if request.form.get("phone", "").strip() else ""
+    org = clean_text(request.form.get("organization"), 120)
+    if not name or not email or phone is None:
+        flash("Check the name, email and phone number, then save again.", "error")
+    else:
+        conn = dbm.get_db()
+        try:
+            conn.execute("UPDATE attendees SET full_name = ?, email = ?, phone = ?, organization = ? WHERE id = ?",
+                         (name, email, phone, org, a["id"]))
+            flash("Details saved." + (" Use “Resend ticket” to send it to the new address." if email != a["email"] else ""), "ok")
+        except dbm.INTEGRITY_ERRORS:
+            flash("Another registration for this event already uses that email.", "error")
+    return redirect(url_for("admin.attendee", event_id=event_id, aid=aid), 303)
+
+
+@bp.route("/admin/events/<int:event_id>/announce", methods=["GET", "POST"])
+@organizer_required
+def announce(event_id):
+    ev = own_event(event_id)
     conn = dbm.get_db()
-    out = dbm.check_in(conn, code, operator=session.get("admin"))
-    title, message = MESSAGES[out["result"]]
-    a = out["attendee"]
-    return jsonify(
-        result=out["result"], title=title, message=message,
-        attendee=None if a is None else {
-            "id": a["id"], "name": a["full_name"], "organization": a["organization"],
-            "star_id": a["star_id"], "email": a["email"], "status": a["status"],
-            "checked_in_at": a["checked_in_at"],
-        },
-        stats=dbm.stats(conn),
-    )
+    if request.method == "GET":
+        return render_template("admin/announce.html", ev=ev, count=registry.stats(conn, event_id)["total"], errors={},
+                               values={}, active="announce")
+    subject = clean_text(request.form.get("subject"), 120)
+    message = (request.form.get("message") or "").replace("\r\n", "\n").strip()[:4000]
+    errors = {}
+    if len(subject) < 3:
+        errors["subject"] = "Write a short subject line."
+    if len(message) < 3:
+        errors["message"] = "Write the message you want to send."
+    if errors:
+        return render_template("admin/announce.html", ev=ev, count=registry.stats(conn, event_id)["total"], errors=errors,
+                               values=request.form, active="announce"), 422
+    n = mailq.queue_many(conn, event_id, "announcement", subject, message)
+    flash(f"Message queued for {n} registrant{'s' if n != 1 else ''}. It sends over the next few minutes; track it under Email delivery.", "ok")
+    return redirect(url_for("admin.event_dashboard", event_id=event_id), 303)
 
 
-# ---------- settings ----------
-@bp.route("/admin/settings", methods=["GET", "POST"])
-@login_required
-def settings():
+@bp.route("/admin/events/<int:event_id>/scan")
+@organizer_required
+def scan(event_id):
+    ev = own_event(event_id)
+    return render_template("door.html", ev=ev, operator=current_organizer()["email"],
+                           stats=registry.stats(dbm.get_db(), event_id), staff_mode=False)
+
+
+@bp.route("/admin/events/<int:event_id>/door-pin", methods=["POST"])
+@organizer_required
+def door_pin(event_id):
+    own_event(event_id)
+    pin = evs.new_pin()
+    dbm.get_db().execute("UPDATE events SET staff_pin_hash = ?, updated_at = ? WHERE id = ?",
+                         (auth.hash_password(pin), dbm.now_iso(), event_id))
+    flash(f"New door PIN: {pin}. Write it down now; it won't be shown again. Staff signed in with the old PIN are signed out.", "pin")
+    return redirect(url_for("admin.event_dashboard", event_id=event_id), 303)
+
+
+# ---------- account, team, email ----------
+@bp.route("/admin/team", methods=["GET", "POST"])
+@owner_required
+def team():
     conn = dbm.get_db()
+    errors = {}
     if request.method == "POST":
-        vals = {k: " ".join(request.form.get(k, "").split())[:120] for k in dbm.DEFAULT_SETTINGS}
-        if not vals["event_name"]:
-            flash("Event name is required.", "error")
+        name = clean_name(request.form.get("name", ""))
+        email = normalize_email(request.form.get("email", ""))
+        pw = request.form.get("password", "")
+        if not name:
+            errors["name"] = "Enter their name."
+        if not email:
+            errors["email"] = "Enter their email address."
+        if len(pw) < 12:
+            errors["password"] = "Use at least 12 characters."
+        if not errors:
+            try:
+                conn.execute("INSERT INTO organizers(email, name, password_hash, created_at) VALUES (?,?,?,?)",
+                             (email, name, auth.hash_password(pw), dbm.now_iso()))
+                flash(f"{name} can now sign in with {email}. Share the password with them privately.", "ok")
+                return redirect(url_for("admin.team"), 303)
+            except dbm.INTEGRITY_ERRORS:
+                errors["email"] = "An organizer with that email already exists."
+    people = conn.all("SELECT id, email, name, is_owner, created_at FROM organizers ORDER BY id")
+    return render_template("admin/team.html", people=people, errors=errors, values=request.form, active="team"), (422 if errors else 200)
+
+
+@bp.route("/admin/account", methods=["GET", "POST"])
+@organizer_required
+def account():
+    if request.method == "POST":
+        conn = dbm.get_db()
+        org = current_organizer()
+        if not auth.verify_login(conn, org["email"], request.form.get("current", "")):
+            flash("Your current password isn't right.", "error")
+        elif len(request.form.get("new", "")) < 12:
+            flash("Use at least 12 characters for the new password.", "error")
         else:
-            dbm.save_settings(conn, vals)
-            flash("Event details saved.", "ok")
-        return redirect(url_for("admin.settings"))
-    cfg = current_app.config
-    return render_template("admin/settings.html", active="settings", smtp=mailer.smtp_configured(cfg),
-                           mail_from=cfg.get("MAIL_FROM"), base_url=cfg["BASE_URL"])
+            conn.execute("UPDATE organizers SET password_hash = ? WHERE id = ?", (auth.hash_password(request.form["new"]), org["id"]))
+            flash("Password changed.", "ok")
+        return redirect(url_for("admin.account"), 303)
+    return render_template("admin/account.html", active="account")
+
+
+@bp.route("/admin/email", methods=["GET", "POST"])
+@organizer_required
+def email_log():
+    conn = dbm.get_db()
+    org = current_organizer()
+    if request.method == "POST":
+        total = {"sent": 0, "failed": 0, "capped": False}
+        for ev in conn.all("SELECT id FROM events WHERE organizer_id = ?", (org["id"],)):
+            out = mailq.process(dict(current_app.config), conn, limit=25, event_id=ev["id"])
+            total["sent"] += out["sent"]; total["failed"] += out["failed"]; total["capped"] |= out["capped"]
+        flash(f"Sent {total['sent']}, failed {total['failed']}." + (" Daily limit reached; the rest stay queued." if total["capped"] else ""),
+              "ok" if not total["failed"] else "warn")
+        return redirect(url_for("admin.email_log"), 303)
+    rows = conn.all(
+        "SELECT l.*, a.full_name, a.email, e.title FROM email_log l JOIN events e ON e.id = l.event_id "
+        "LEFT JOIN attendees a ON a.id = l.attendee_id WHERE e.organizer_id = ? ORDER BY l.id DESC LIMIT 200", (org["id"],))
+    counts = {}
+    for r in conn.all("SELECT l.status, COUNT(*) AS n FROM email_log l JOIN events e ON e.id = l.event_id "
+                      "WHERE e.organizer_id = ? GROUP BY l.status", (org["id"],)):
+        counts[r["status"]] = r["n"]
+    return render_template("admin/email.html", rows=rows, counts=counts, sent24=mailq.sent_last_24h(conn),
+                           cap=current_app.config["MAIL_DAILY_LIMIT"], smtp=bool(current_app.config.get("SMTP_HOST")),
+                           active="email")

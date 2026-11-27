@@ -1,43 +1,58 @@
 {% extends 'admin/base.html' %}
 {% from '_motifs.html' import time, icon %}
-{% block title %}Mission Control{% endblock %}
+{% block title %}{{ ev.title }}{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
-    <h1 class="page-title">Mission Control</h1>
-    <p class="page-sub">{{ event.event_name }}{% if event.event_date %} is on {{ event.event_date }}{% endif %}.</p>
+    <p class="page-kicker"><span class="pill pill-{{ ev.status }}">{{ {'draft':'Draft','published':'Published','closed':'Closed','cancelled':'Cancelled'}[ev.status] }}</span>
+      {% if state == 'full' %}<span class="pill pill-full">Full</span>{% elif state == 'ended' %}<span class="pill pill-ended">Ended</span>{% endif %}</p>
+    <h1 class="page-title">{{ ev.title }}</h1>
+    <p class="page-sub">{{ tf.when(ev.starts_at, ev.ends_at) }}{% if ev.venue %}, {{ ev.venue }}{% endif %}</p>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('admin.scan') }}">{{ icon('scan') }}Start check-in</a>
+  <div class="head-actions">
+    {% if ev.status == 'draft' %}
+    <form method="post" action="{{ url_for('admin.event_status', event_id=ev.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="published"><button class="btn btn-primary" type="submit">Publish</button></form>
+    {% endif %}
+    <a class="btn btn-primary" href="{{ url_for('admin.scan', event_id=ev.id) }}">{{ icon('scan') }}Start check-in</a>
+  </div>
 </header>
 
-<div class="bento" id="dash" data-url="{{ url_for('admin.api_summary') }}" data-attendee-url="{{ url_for('admin.attendees') }}">
+<div class="share-row">
+  <div class="share tile">
+    <p class="share-label">Registration link</p>
+    <div class="share-box"><input id="share-url" readonly value="{{ public_url }}" aria-label="Registration link"><button class="btn btn-ghost btn-sm" type="button" data-copy="share-url">Copy</button></div>
+  </div>
+  <div class="share tile">
+    <p class="share-label">Door staff link {% if not ev.staff_pin_hash %}<span class="warn-text">· set a PIN first</span>{% endif %}</p>
+    <div class="share-box"><input id="door-url" readonly value="{{ door_url }}" aria-label="Door staff link"><button class="btn btn-ghost btn-sm" type="button" data-copy="door-url">Copy</button>
+      <form method="post" action="{{ url_for('admin.door_pin', event_id=ev.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm" type="submit">{{ 'New PIN' if ev.staff_pin_hash else 'Create PIN' }}</button></form></div>
+  </div>
+</div>
+
+<div class="bento" id="dash" data-url="{{ url_for('api.summary', event_id=ev.id) }}" data-attendee-url="{{ url_for('admin.attendees', event_id=ev.id) }}">
   <section class="tile tile-sky" aria-labelledby="sky-h">
     <div class="tile-head">
-      <h2 id="sky-h" class="tile-title">The sky tonight</h2>
-      <ul class="legend" aria-label="Chart key">
-        <li><i class="dot dot-in"></i>Arrived</li>
-        <li><i class="dot dot-reg"></i>Expected</li>
-        <li><i class="dot dot-bad"></i>Invalid</li>
-      </ul>
+      <h2 id="sky-h" class="tile-title">Who's here</h2>
+      <ul class="legend" aria-label="Chart key"><li><i class="dot dot-in"></i>Checked in</li><li><i class="dot dot-reg"></i>Expected</li><li><i class="dot dot-bad"></i>Invalid</li></ul>
     </div>
-    <div class="sky sky-admin" id="admin-sky" role="group" aria-label="Star chart of all attendees. Select a star to open that attendee."></div>
-    <p class="tile-foot" id="sky-empty" {% if s.total or s.invalid %}hidden{% endif %}>Stars appear here as people register.</p>
+    <div class="sky sky-admin" id="admin-sky" role="group" aria-label="Every registrant as a star. Select one to open their record."></div>
+    <p class="tile-foot" id="sky-empty" {% if s.total or s.invalid %}hidden{% endif %}>Stars appear as people register. Share the link above to start.</p>
   </section>
 
   <section class="tile tile-paper tile-dial" aria-labelledby="dial-h">
     <h2 id="dial-h" class="tile-title">Attendance</h2>
     <div class="dial">
-      <svg viewBox="0 0 200 200" role="img" aria-label="{{ s.percent }} percent of expected attendees have arrived">
+      <svg viewBox="0 0 200 200" role="img" aria-label="{{ s.percent }} percent checked in">
         <g class="dial-ticks" aria-hidden="true">{% for i in range(60) %}<line x1="100" y1="6" x2="100" y2="{{ 14 if i % 5 else 20 }}" transform="rotate({{ i * 6 }} 100 100)"/>{% endfor %}</g>
         <circle cx="100" cy="100" r="68" class="dial-track"/>
         <circle cx="100" cy="100" r="68" class="dial-fill" id="dial-fill" stroke-dasharray="427.3" stroke-dashoffset="{{ (427.3 * (1 - s.percent / 100)) | round(1) }}" transform="rotate(-90 100 100)"/>
       </svg>
-      <div class="dial-read"><span class="dial-num" id="pct">{{ s.percent | round(0) | int }}%</span><span class="dial-cap">have arrived</span></div>
+      <div class="dial-read"><span class="dial-num" id="pct">{{ s.percent | round(0) | int }}%</span><span class="dial-cap">checked in</span></div>
     </div>
     <dl class="tally">
       <div><dt><i class="dot dot-in"></i>Checked in</dt><dd data-stat="checked_in">{{ s.checked_in }}</dd></div>
-      <div><dt><i class="dot dot-reg"></i>Still expected</dt><dd data-stat="pending">{{ s.pending }}</dd></div>
-      <div><dt>Registered in total</dt><dd data-stat="total">{{ s.total }}</dd></div>
+      <div><dt><i class="dot dot-reg"></i>Not here yet</dt><dd data-stat="pending">{{ s.pending }}</dd></div>
+      <div><dt>Registered</dt><dd><span data-stat="total">{{ s.total }}</span>{% if ev.capacity %}<span class="cap"> of {{ ev.capacity }} seats</span>{% endif %}</dd></div>
       <div id="inv-row" {% if not s.invalid %}hidden{% endif %}><dt><i class="dot dot-bad"></i>Invalid</dt><dd data-stat="invalid">{{ s.invalid }}</dd></div>
     </dl>
   </section>
@@ -46,32 +61,32 @@
     <div class="tile-head"><h2 id="tl-h" class="tile-title">Arrivals over time</h2><span class="tile-note" id="tl-note"></span></div>
     <div class="chart" id="timeline"></div>
     <ul class="legend legend-chart" aria-hidden="true"><li><i class="swatch"></i>Arrivals per 10 minutes</li><li><i class="swatch swatch-line"></i>Running total</li></ul>
-    <p class="tile-foot" id="tl-empty">Arrivals plot here as people check in.</p>
+    <p class="tile-foot" id="tl-empty">Arrivals plot here once check-in starts.</p>
   </section>
 
   <section class="tile tile-orgs" aria-labelledby="org-h">
-    <h2 id="org-h" class="tile-title">By organization</h2>
+    <h2 id="org-h" class="tile-title">By school or group</h2>
     <ul class="orgs" id="orgs"></ul>
-    <p class="tile-foot" id="orgs-empty">Organizations appear once people register.</p>
+    <p class="tile-foot" id="orgs-empty">Groups appear once people register.</p>
   </section>
 
   <section class="tile tile-activity" aria-labelledby="act-h">
-    <div class="tile-head"><h2 id="act-h" class="tile-title">Latest scans</h2><a class="link" href="{{ url_for('admin.attendees') }}">All attendees</a></div>
+    <div class="tile-head"><h2 id="act-h" class="tile-title">Latest scans</h2>
+      <span class="tile-note" id="mail-note">{% if mail.get('failed') %}{{ mail.failed }} email{{ 's' if mail.failed != 1 else '' }} failing, see <a href="{{ url_for('admin.email_log') }}">Email delivery</a>{% elif mail.get('queued') %}{{ mail.queued }} email{{ 's' if mail.queued != 1 else '' }} queued{% endif %}</span></div>
     <ul class="activity" id="activity">
       {% for r in activity %}
       <li class="act act-{{ r.result | lower }}">
         <span class="act-icon" aria-hidden="true"></span>
-        <span class="act-main"><strong>{{ r.full_name or 'Unrecognized code' }}</strong>
-          <span class="muted">{{ r.organization or r.star_id or 'No match found' }}</span></span>
-        <span class="act-result">{{ {'CHECKED_IN':'Star illuminated','DUPLICATE':'Already checked in','REVOKED':'Pass revoked','INVALID':'Unrecognized signal'}[r.result] }}</span>
+        <span class="act-main"><strong>{{ r.full_name or 'Unrecognized code' }}</strong><span class="muted">{{ r.organization or r.star_id or '' }}</span></span>
+        <span class="act-result">{{ {'CHECKED_IN':'Checked in','DUPLICATE':'Already checked in','REVOKED':'Revoked ticket','INVALID':'Not a valid ticket','WRONG_EVENT':'Wrong event','CANCELLED':'Cancelled registration','UNDONE':'Check-in undone'}[r.result] }}</span>
         <span class="act-time">{{ time(r.scanned_at) }}</span>
       </li>
-      {% else %}<li class="empty">No scans yet. Check-ins will appear here as they happen.</li>{% endfor %}
+      {% else %}<li class="empty">No scans yet. They appear here live during check-in.</li>{% endfor %}
     </ul>
   </section>
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/sky.js') }}?v=7"></script>
-<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=7"></script>
+<script src="{{ url_for('static', filename='js/sky.js') }}?v=9"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=9"></script>
 {% endblock %}

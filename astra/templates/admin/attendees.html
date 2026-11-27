@@ -1,44 +1,45 @@
 {% extends 'admin/base.html' %}
 {% from '_motifs.html' import time, status_badge, icon, monogram %}
-{% block title %}Attendees{% endblock %}
+{% block title %}Attendees · {{ ev.title }}{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div>
-    <h1 class="page-title">Attendees</h1>
-    <p class="page-sub">{{ counts.ALL }} registered, {{ counts.CHECKED_IN }} arrived.</p>
-  </div>
-  <a class="btn btn-ghost" href="{{ url_for('admin.attendees_csv', q=q, status=status) }}">{{ icon('download') }}Export CSV</a>
+  <div><h1 class="page-title">Attendees</h1>
+    <p class="page-sub">{{ counts.REGISTERED + counts.CHECKED_IN }} registered, {{ counts.CHECKED_IN }} checked in{% if counts.CANCELLED %}, {{ counts.CANCELLED }} cancelled{% endif %}.</p></div>
+  <a class="btn btn-ghost" href="{{ url_for('admin.attendees_csv', event_id=ev.id, q=q or None, status=status or None, view=view or None) }}">{{ icon('download') }}Export CSV</a>
 </header>
 
 <div class="toolbar">
   <form class="search" method="get" role="search">
     {{ icon('search') }}
     <label class="sr" for="q">Search attendees</label>
-    <input id="q" name="q" type="search" value="{{ q }}" placeholder="Search by name, email, organization or Star ID">
+    <input id="q" name="q" type="search" value="{{ q }}" placeholder="Search by name, email, group, phone or ticket code">
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
   </form>
-  <nav class="chips" aria-label="Filter by status">
-    {% for key, label in [('', 'All'), ('REGISTERED', 'Expected'), ('CHECKED_IN', 'Arrived'), ('INVALID', 'Invalid')] %}
-    <a class="chip" href="{{ url_for('admin.attendees', q=q or None, status=key or None) }}" {% if status == key %}aria-current="true"{% endif %}>{{ label }}<span>{{ counts['ALL' if key == '' else key] }}</span></a>
-    {% endfor %}
+  <nav class="chips" aria-label="Filter">
+    {% for key, label, cnt in [('', 'All', counts.ALL), ('REGISTERED', 'Not here yet', counts.REGISTERED), ('CHECKED_IN', 'Checked in', counts.CHECKED_IN), ('CANCELLED', 'Cancelled', counts.CANCELLED), ('INVALID', 'Invalid', counts.INVALID)] %}
+    {% if cnt or key in ('', 'REGISTERED', 'CHECKED_IN') %}
+    <a class="chip" href="{{ url_for('admin.attendees', event_id=ev.id, q=q or None, status=key or None) }}" {% if status == key and not view %}aria-current="true"{% endif %}>{{ label }}<span>{{ cnt }}</span></a>
+    {% endif %}{% endfor %}
+    {% if state_ended is defined %}{% endif %}
+    <a class="chip" href="{{ url_for('admin.attendees', event_id=ev.id, view='noshow') }}" {% if view == 'noshow' %}aria-current="true"{% endif %} title="Registered but never checked in">No-shows<span>{{ counts.REGISTERED }}</span></a>
   </nav>
 </div>
 
 <div class="table-wrap">
   <table class="data">
-    <thead><tr><th scope="col">Attendee</th><th scope="col">Star ID</th><th scope="col">Organization</th><th scope="col">Status</th><th scope="col">Registered</th><th scope="col">Arrived</th></tr></thead>
+    <thead><tr><th scope="col">Attendee</th><th scope="col">Ticket code</th><th scope="col">School or group</th><th scope="col">Status</th><th scope="col">Registered</th><th scope="col">Checked in</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
-        <td data-label="Attendee"><a class="person" href="{{ url_for('admin.attendee_detail', attendee_id=r.id) }}">{{ monogram(r.full_name) }}<span><strong>{{ r.full_name }}</strong><span class="muted">{{ r.email }}</span></span></a></td>
-        <td data-label="Star ID" class="tnum">{{ r.star_id }}</td>
-        <td data-label="Organization">{{ r.organization }}</td>
-        <td data-label="Status">{{ status_badge(r.status) }}</td>
+        <td data-label="Attendee"><a class="person" href="{{ url_for('admin.attendee', event_id=ev.id, aid=r.id) }}">{{ monogram(r.full_name) }}<span><strong>{{ r.full_name }}</strong><span class="muted">{{ r.email }}</span></span></a></td>
+        <td data-label="Ticket code" class="tnum">{{ r.star_id }}</td>
+        <td data-label="Group">{{ r.organization }}{% if r.source == 'walk-in' %} <span class="pill pill-walk">Walk-in</span>{% endif %}</td>
+        <td data-label="Status">{% if r.status == 'CANCELLED' %}<span class="badge badge-bad">Cancelled</span>{% else %}{{ status_badge(r.status) }}{% endif %}</td>
         <td data-label="Registered">{{ time(r.registered_at) }}</td>
-        <td data-label="Arrived">{{ time(r.checked_in_at) }}</td>
+        <td data-label="Checked in">{{ time(r.checked_in_at) }}</td>
       </tr>
     {% else %}
-      <tr><td colspan="6" class="empty">{% if q or status %}No attendees match. <a class="link" href="{{ url_for('admin.attendees') }}">Clear filters</a>{% else %}No one has registered yet. Share the registration link to get started.{% endif %}</td></tr>
+      <tr><td colspan="6" class="empty">{% if q or status or view %}No one matches. <a class="link" href="{{ url_for('admin.attendees', event_id=ev.id) }}">Clear filters</a>{% else %}No registrations yet. Share the registration link from the Overview page.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

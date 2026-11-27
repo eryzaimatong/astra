@@ -1,37 +1,36 @@
-"""ASTRA — event registration and QR credentialing."""
+"""ASTRA: multi-event registration, QR tickets and door check-in."""
 import hmac
 import logging
 import os
 import secrets
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask, abort, jsonify, render_template, request, session
+from flask import Flask, abort, g, jsonify, render_template, request, session
 
 from . import db as dbm
 
 ROOT = Path(__file__).resolve().parent.parent
+SERVERLESS = bool(os.environ.get("VERCEL"))
+log = logging.getLogger("astra")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 
 CSP = (
     "default-src 'self'; "
     "script-src 'self' https://unpkg.com; "
     "style-src 'self' https://fonts.googleapis.com; "
     "font-src https://fonts.gstatic.com; "
-    "img-src 'self' data: blob:; "
-    "media-src 'self' blob:; "
-    "connect-src 'self'; "
+    "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
-
-
-SERVERLESS = bool(os.environ.get("VERCEL"))
 
 
 def _secret_key(instance_path):
     env = os.environ.get("SECRET_KEY")
     if env:
         return env
-    if SERVERLESS:  # no durable disk: a per-instance key would log organizers out randomly
+    if SERVERLESS:
         raise RuntimeError("SECRET_KEY must be set in the environment when deployed")
     f = Path(instance_path) / ".secret_key"
     if f.exists():
@@ -45,97 +44,118 @@ def create_app(test_config=None):
     if test_config is None:
         load_dotenv(ROOT / ".env")
     env = os.environ.get if test_config is None else (lambda k, d=None: d)
-
-    default_instance = "/tmp/astra" if SERVERLESS else str(ROOT / "instance")
-    instance_path = (test_config or {}).get("INSTANCE_PATH") or env("ASTRA_INSTANCE") or default_instance
+    instance_path = (test_config or {}).get("INSTANCE_PATH") or env("ASTRA_INSTANCE") or (
+        "/tmp/astra" if SERVERLESS else str(ROOT / "instance"))
     Path(instance_path).mkdir(parents=True, exist_ok=True)
     app = Flask(__name__, instance_path=instance_path)
-
     base_url = (env("BASE_URL", "http://localhost:5000") or "").rstrip("/")
     app.config.update(
         INSTANCE_PATH=instance_path,
         DATABASE=env("DATABASE_URL") or str(Path(instance_path) / "astra.db"),
-        BASE_URL=base_url,
-        SECRET_KEY=_secret_key(instance_path),
-        SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Lax",
+        BASE_URL=base_url, SERVERLESS=SERVERLESS,
+        SECRET_KEY=(test_config or {}).get("SECRET_KEY") or _secret_key(instance_path),
+        SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=base_url.startswith("https://"),
-        MAX_CONTENT_LENGTH=64 * 1024,
-        ADMIN_USERNAME=env("ADMIN_USERNAME", "admin"),
-        ADMIN_PASSWORD=env("ADMIN_PASSWORD"),
-        SMTP_HOST=env("SMTP_HOST"),
-        SMTP_PORT=env("SMTP_PORT", "587"),
-        SMTP_USER=env("SMTP_USER"),
-        SMTP_PASSWORD=env("SMTP_PASSWORD"),
-        SMTP_SECURITY=env("SMTP_SECURITY", "starttls"),
-        MAIL_FROM=env("MAIL_FROM") or env("SMTP_USER"),
-        MAIL_ASYNC=not SERVERLESS,  # serverless freezes background threads after the response
+        PERMANENT_SESSION_LIFETIME=60 * 60 * 14,  # a full event day
+        MAX_CONTENT_LENGTH=5 * 1024 * 1024,       # banner uploads; text forms are capped per field
+        ADMIN_EMAIL=env("ADMIN_EMAIL") or env("ADMIN_USERNAME"), ADMIN_PASSWORD=env("ADMIN_PASSWORD"),
+        SMTP_HOST=env("SMTP_HOST"), SMTP_PORT=env("SMTP_PORT", "587"), SMTP_USER=env("SMTP_USER"),
+        SMTP_PASSWORD=env("SMTP_PASSWORD"), SMTP_SECURITY=env("SMTP_SECURITY", "starttls"),
+        MAIL_FROM=env("MAIL_FROM") or env("SMTP_USER"), MAIL_DAILY_LIMIT=int(env("MAIL_DAILY_LIMIT", "450") or 450),
+        MAIL_ASYNC=not SERVERLESS, CRON_SECRET=env("CRON_SECRET"),
     )
     if test_config:
         app.config.update(test_config)
         if "DATABASE" not in test_config:
             app.config["DATABASE"] = str(Path(app.config["INSTANCE_PATH"]) / "astra.db")
 
-    if not app.config["ADMIN_PASSWORD"]:
-        logging.getLogger("astra").warning(
-            "ADMIN_PASSWORD is not set: the organizer login is disabled until you set it in .env"
-        )
-
     dbm.init_db(app.config["DATABASE"])
+    conn = dbm.connect(app.config["DATABASE"])
+    try:
+        from .auth import bootstrap_owner
+        owner = bootstrap_owner(conn, app.config["ADMIN_EMAIL"], app.config["ADMIN_PASSWORD"])
+        if owner:
+            legacy = conn.one("SELECT value FROM settings WHERE key = 'event_name'") if "settings" in dbm._tables(conn) else None
+            dbm.adopt_legacy_rows(conn, owner, legacy["value"] if legacy else None)
+        elif not app.config["ADMIN_PASSWORD"]:
+            log.warning("ADMIN_PASSWORD is not set: organizer sign-in is disabled until it is")
+    finally:
+        conn.close()
     app.teardown_appcontext(dbm.close_db)
 
-    # ---------- CSRF ----------
+    # ---------- request plumbing ----------
     def csrf_token():
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
         return session["csrf"]
 
     @app.before_request
-    def check_csrf():
-        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+    def start():
+        g.request_id = secrets.token_hex(4)
+        g.t0 = time.time()
+        session.permanent = True
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not request.path.startswith("/api/cron/"):
             sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token") or ""
             if not hmac.compare_digest(sent, session.get("csrf", "\0")):
-                if request.path.startswith("/api/"):
-                    return jsonify(error="Session expired. Reload the page."), 400
+                if request.path.startswith("/api/") or request.is_json:
+                    return jsonify(error="Your session expired. Reload the page and try again.", code="csrf"), 400
                 abort(400)
 
     @app.after_request
-    def security_headers(resp):
+    def headers(resp):
         resp.headers["Content-Security-Policy"] = CSP
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
-        resp.headers["Referrer-Policy"] = "no-referrer"  # pass URLs contain the secret token
+        resp.headers["Referrer-Policy"] = "no-referrer"  # ticket URLs carry the secret token
         resp.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
-        if request.path.startswith(("/admin", "/api", "/pass", "/registered")):
+        resp.headers["X-Request-ID"] = getattr(g, "request_id", "")
+        if app.config["BASE_URL"].startswith("https://"):
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if request.path.startswith(("/admin", "/api", "/t/", "/e/")) and "Cache-Control" not in resp.headers:
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
     @app.context_processor
     def inject():
-        return {"csrf_token": csrf_token, "event": dbm.get_settings(dbm.get_db()),
-                "is_admin": bool(session.get("admin"))}
+        from .auth import current_organizer
+        from . import timefmt
+        return {"csrf_token": csrf_token, "organizer": current_organizer(), "tf": timefmt,
+                "request_id": getattr(g, "request_id", "")}
 
-    @app.errorhandler(400)
-    def bad_request(_e):
-        return render_template("error.html", code=400, title="Signal interrupted",
-                               message="That request could not be verified. Go back, reload the page and try again."), 400
+    @app.route("/healthz")
+    def healthz():
+        t = time.time()
+        try:
+            dbm.get_db().one("SELECT 1 AS ok")
+            ok = "ok"
+        except Exception as exc:  # noqa: BLE001
+            log.error("healthz db error rid=%s %s", g.request_id, type(exc).__name__)
+            ok = "error"
+        return jsonify(status="ok" if ok == "ok" else "degraded", db=ok,
+                       db_ms=round((time.time() - t) * 1000)), (200 if ok == "ok" else 503)
 
-    @app.errorhandler(404)
-    def not_found(_e):
-        return render_template("error.html", code=404, title="Unrecognized signal",
-                               message="We could not find that page or pass."), 404
+    # ---------- errors: a human message plus a reference the organizer can quote ----------
+    def page(code, title, message):
+        if request.path.startswith("/api/"):
+            return jsonify(error=message, code=code, request_id=g.get("request_id")), code
+        return render_template("error.html", code=code, title=title, message=message), code
 
-    @app.errorhandler(413)
-    def too_large(_e):
-        return render_template("error.html", code=413, title="Transmission too large",
-                               message="That request was too large."), 413
+    app.register_error_handler(400, lambda e: page(400, "Request not accepted",
+                               "Something about that request didn't check out. Go back, reload the page and try again."))
+    app.register_error_handler(403, lambda e: page(403, "Not allowed", "Your account can't do that."))
+    app.register_error_handler(404, lambda e: page(404, "Page not found", "That page, event or ticket doesn't exist, or the link is incomplete."))
+    app.register_error_handler(413, lambda e: page(413, "File too large", "Use an image under 4 MB."))
+    app.register_error_handler(429, lambda e: page(429, "Too many tries", "Please wait a few minutes, then try again."))
 
     @app.errorhandler(500)
-    def server_error(_e):
-        return render_template("error.html", code=500, title="Something went dark",
-                               message="An unexpected error occurred. Please try again."), 500
+    def server_error(e):
+        log.exception("unhandled error rid=%s path=%s", g.get("request_id"), request.path.split("/t/")[0])
+        return page(500, "Something went wrong on our side",
+                    "Your information wasn't lost. Please try again in a moment. If it keeps happening, "
+                    f"show the organizers this reference: {g.get('request_id')}.")
 
-    from . import admin, public
+    from . import admin, api, public
     app.register_blueprint(public.bp)
     app.register_blueprint(admin.bp)
+    app.register_blueprint(api.bp)
     return app

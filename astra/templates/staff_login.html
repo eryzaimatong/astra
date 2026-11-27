@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import icon %}
+{% block title %}Door sign-in · {{ ev.title }}{% endblock %}
+{% block content %}
+<section class="sheet">
+  <div class="sheet-paper">
+    <p class="crumb">{{ ev.title }}</p>
+    <h1 class="paper-title">Door staff sign-in</h1>
+    <p class="paper-lede">Enter the door PIN from the organizer. You'll only be able to check people in for this event.</p>
+    <form method="post" class="form" novalidate data-busy="Signing in…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<p class="form-summary" role="alert">{{ icon('warn') }}{{ error }}</p>{% endif %}
+      <div class="field"><label for="f-pin">Door PIN</label>
+        <input id="f-pin" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required></div>
+      <div class="field"><label for="f-name">Your name or station</label>
+        <input id="f-name" name="staff_name" maxlength="40" placeholder="Gate A, Liza" required>
+        <p class="field-msg">Shown in the log next to each check-in you make.</p></div>
+      <button class="btn btn-primary btn-block" type="submit">Open the scanner</button>
+    </form>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/register.js') }}?v=9"></script>{% endblock %}
