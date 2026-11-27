@@ -103,7 +103,7 @@
         // so set it aside instead of letting it block every scan queued behind it.
         if (d._http >= 500 || d.code === 'csrf') return;
         q.shift(); saveQueue(q);
-        addLog('INVALID', null, 'Could not sync an offline scan (' + (d.error || ('HTTP ' + d._http)).replace(/.$/, '') + '). Check this person manually.');
+        addLog('INVALID', null, 'Could not sync an offline scan (' + (d.error || ('HTTP ' + d._http)).replace(/\.$/, '') + '). Check this person manually.');
         sync();
         return;
       }
