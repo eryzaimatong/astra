@@ -727,3 +727,6 @@ textarea:focus { outline: 2px solid var(--signal); outline-offset: 2px; border-c
   .verdict-idle .verdict-title { font-size: 28px; }
   .door-camera .finder { aspect-ratio: 1 / 1; max-height: 58vh; }
 }
+
+.ticket a { color: var(--ink); font-weight: 600; }
+.sky-furniture, .sky-catalogue, .sky-lines, .mine-label { pointer-events: none; }

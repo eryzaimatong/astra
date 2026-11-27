@@ -79,7 +79,9 @@
     host._opts = opts; host._aspect = A;
 
     host.textContent = '';
-    var s = svg('svg', { viewBox: x0 + ' ' + y0 + ' ' + vbW + ' ' + vbH, preserveAspectRatio: 'xMidYMid meet', 'class': 'sky-svg', 'aria-hidden': 'true', focusable: 'false' }, host);
+    var s = svg('svg', { viewBox: x0 + ' ' + y0 + ' ' + vbW + ' ' + vbH, preserveAspectRatio: 'xMidYMid meet', 'class': 'sky-svg', focusable: 'false' }, host);
+    // decorative unless its stars are links (organizer view), in which case they must stay reachable
+    if (!opts.link) s.setAttribute('aria-hidden', 'true');
 
     // chart furniture: graticule rings, ecliptic, cross-hairs
     var fur = svg('g', { 'class': 'sky-furniture' }, s);
