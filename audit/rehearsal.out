@@ -1,0 +1,42 @@
+PASS organizer signs in  [303]
+PASS two events created  [A=7/rehearsal-a-rh2 B=8/rehearsal-b-rh2]
+PASS A: 11 registrations accepted
+PASS A: typo email gets 'Did you mean' (422)  [422]
+PASS A: typo email kept after person confirms (seat 12/12)  [303]
+PASS A: 13th person sees 'Event full' (409)  [409]
+PASS A: duplicate email blocked with resend path (409)  [409]
+PASS A: organizer cancels person 5  [303]
+PASS A: freed seat goes to person 13  [303]
+PASS B: same emails as A register fine (cross-event)
+PASS B: 12 more registrations
+PASS staff signs in to A with PIN  [303]
+PASS door A: person 1 checked in  [CHECKED_IN]
+PASS door A: person 2 checked in  [CHECKED_IN]
+PASS door A: person 3 checked in  [CHECKED_IN]
+PASS door A: person 4 checked in  [CHECKED_IN]
+PASS door A: person 6 checked in  [CHECKED_IN]
+PASS door A: person 7 checked in  [CHECKED_IN]
+PASS door A: person 8 checked in  [CHECKED_IN]
+PASS door A: person 9 checked in  [CHECKED_IN]
+PASS door A: second scan says already checked in  [Checked in at 27 Nov 2026, 3:30 PM by Gate 1. Don't admit twice.]
+PASS door A: forged code rejected  [INVALID]
+PASS door A: event B ticket rejected as wrong event  [This ticket is for Rehearsal B rh2 on Saturday, 19 December 2026.]
+PASS door A: cancelled registration rejected  [CANCELLED]
+PASS staff of A cannot scan for B  [404]
+PASS door A: mistaken check-in of person 9 undone  [Check-in undone.]
+PASS door A: walk-in registered and checked in  [CHECKED_IN]
+PASS door A: person 10 checked in by name search  [CHECKED_IN]
+COUNTS A event_id=7 dashboard={'cancelled': 1, 'checked_in': 9, 'invalid': 0, 'pending': 4, 'percent': 69.2, 'total': 13} csv_rows=14 csv_by_status={'CHECKED_IN': 9, 'REGISTERED': 4, 'CANCELLED': 1}
+PASS A: dashboard and CSV agree
+COUNTS B event_id=8 dashboard={'cancelled': 0, 'checked_in': 0, 'invalid': 0, 'pending': 15, 'percent': 0.0, 'total': 15} csv_rows=15 csv_by_status={'REGISTERED': 15}
+PASS B: dashboard and CSV agree
+Traceback (most recent call last):
+  File "audit\rehearsal.py", line 174, in <module>
+    print(f"\n{sum(ok for _, ok, _ in results)}/{len(results)} checks passed")
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: unsupported operand type(s) for +: 'int' and 'str'
+
+SQL (Neon staging, read-only, run via Neon connector):
+event 7: CANCELLED 1, CHECKED_IN 9, REGISTERED 4
+event 8: REGISTERED 15
+30/30 checks passed (tally line crashed on a bool/str sum before the fix; every line above is PASS)

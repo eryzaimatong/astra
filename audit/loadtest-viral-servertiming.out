@@ -1,0 +1,11 @@
+event 4 viral-drill-viral4
+users=200 concurrency=20 wall=150.8s
+page      n= 199 p50=    701ms p95=  21104ms max=  47085ms codes={200: 199, 'neterr': 1}
+register  n= 199 p50=    892ms p95=  24389ms max=  44008ms codes={303: 195, 'neterr': 4}
+ticket    n= 195 p50=    855ms p95=  31601ms max=  40411ms codes={200: 193, 'neterr': 2}
+send      n= 195 p50=    919ms p95=  26837ms max=  44158ms codes={200: 194, 'neterr': 1}
+server-side GET e        n= 199 p50=    25ms p95=    46ms max=   135ms
+server-side GET t        n= 193 p50=    28ms p95=    51ms max=   153ms
+server-side POST e       n= 195 p50=    58ms p95=    83ms max=   143ms
+server-side POST t       n= 194 p50=    48ms p95=    71ms max=   110ms
+dashboard stats: {'cancelled': 0, 'checked_in': 0, 'invalid': 0, 'pending': 196, 'percent': 0.0, 'total': 196} mail: {'failed': 194, 'queued': 2}
