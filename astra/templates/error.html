@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block body_class %}page-error{% endblock %}
+{% block content %}
+<section class="lost">
+  <div class="sky sky-lost" data-sky data-n="0"></div>
+  <div class="lost-copy">
+    <p class="lost-code">{{ code }}</p>
+    <h1 class="headline headline-md">{{ title }}</h1>
+    <p class="plate-lede">{{ message }}</p>
+    <a class="btn btn-primary" href="{{ url_for('public.register') }}">Back to registration</a>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/sky.js') }}?v=7"></script>{% endblock %}

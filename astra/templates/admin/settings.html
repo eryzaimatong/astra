@@ -1,0 +1,26 @@
+{% extends 'admin/base.html' %}
+{% from '_motifs.html' import icon %}
+{% block title %}Event settings{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1 class="page-title">Event</h1><p class="page-sub">What attendees see on the registration page, on their pass and in emails.</p></div></header>
+<div class="settings">
+  <section class="tile">
+    <h2 class="tile-title">Event details</h2>
+    <form method="post" class="form form-dark">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="en">Event name</label><input id="en" name="event_name" value="{{ event.event_name }}" maxlength="120" required></div>
+      <div class="field"><label for="ed">Date and time</label><input id="ed" name="event_date" value="{{ event.event_date }}" maxlength="120" placeholder="12 December 2026, 9:00 AM"></div>
+      <div class="field"><label for="ev">Venue</label><input id="ev" name="event_venue" value="{{ event.event_venue }}" maxlength="120" placeholder="Where check-in happens"></div>
+      <button class="btn btn-primary" type="submit">Save details</button>
+    </form>
+  </section>
+  <section class="tile">
+    <h2 class="tile-title">System status</h2>
+    <ul class="checks">
+      <li class="{{ 'ok' if smtp else 'warn' }}">{{ icon('check' if smtp else 'warn') }}<div><strong>Email delivery</strong>
+        <span>{% if smtp %}Sending as {{ mail_from or 'the default sender' }}.{% else %}Not set up, so confirmation emails aren't sent. Add the SMTP settings to your host's environment variables.{% endif %}</span></div></li>
+      <li class="ok">{{ icon('check') }}<div><strong>Public address</strong><span class="tnum">{{ base_url }}</span><span>Pass links in emails use this address. It must be reachable by attendees.</span></div></li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

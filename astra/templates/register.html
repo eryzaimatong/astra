@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import wordmark, ticks, icon %}
+{% block title %}Register your star{% endblock %}
+{% block body_class %}page-split{% endblock %}
+{% block shell %}
+<main id="main" class="split">
+  <section class="plate" aria-labelledby="hero-title">
+    <div class="sky" data-oy="0.36" data-sky data-n="{{ n }}" data-animate="1"></div>
+    {{ ticks() }}
+    <a href="{{ url_for('public.register') }}" class="brand plate-brand" aria-label="ASTRA home">{{ wordmark() }}</a>
+    <div class="plate-copy">
+      <h1 id="hero-title" class="headline">Every attendee is a star.</h1>
+      <p class="plate-lede">Register once. Your star joins the chart, and your Celestial Pass arrives by email.</p>
+      <dl class="chart-key">
+        <div><dt>Event</dt><dd>{{ event.event_name }}</dd></div>
+        {% if event.event_date %}<div><dt>When</dt><dd>{{ event.event_date }}</dd></div>{% endif %}
+        {% if event.event_venue %}<div><dt>Where</dt><dd>{{ event.event_venue }}</dd></div>{% endif %}
+        <div><dt>On the chart</dt><dd>{% if n == 0 %}Be the first star{% elif n == 1 %}1 star{% else %}{{ n }} stars{% endif %}</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="paper" aria-labelledby="form-title">
+    <div class="paper-inner">
+      <a class="paper-link" href="{{ url_for('admin.login') }}">Organizer sign-in</a>
+      <h2 id="form-title" class="paper-title">Register your star</h2>
+      <p class="paper-lede">Four details, and your place is held.</p>
+
+      <form method="post" action="{{ url_for('public.register') }}" novalidate class="form" id="register-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+        {% if errors %}<p class="form-summary" role="alert">{{ icon('warn') }}Please check the highlighted {{ 'field' if errors|length == 1 else 'fields' }} below.</p>{% endif %}
+
+        {% macro field(name, label, type='text', autocomplete='', hint='') %}
+        <div class="field {% if errors.get(name) %}has-error{% endif %}">
+          <label for="f-{{ name }}">{{ label }}</label>
+          <input id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"
+                 autocomplete="{{ autocomplete }}" required maxlength="{{ 254 if name == 'email' else 120 }}"
+                 {% if type == 'tel' %}inputmode="tel"{% endif %}
+                 aria-describedby="e-{{ name }}" {% if errors.get(name) %}aria-invalid="true"{% endif %}>
+          <p id="e-{{ name }}" class="field-msg">{% if errors.get(name) %}{{ errors[name] }}{% else %}{{ hint }}{% endif %}</p>
+        </div>
+        {% endmacro %}
+
+        {{ field('full_name', 'Full name', autocomplete='name') }}
+        {{ field('email', 'Email address', 'email', 'email', 'We send your Celestial Pass here.') }}
+        {{ field('organization', 'Organization', autocomplete='organization', hint='Write “Independent” if you attend on your own.') }}
+        {{ field('phone', 'Contact number', 'tel', 'tel', 'Include the country code, for example +63.') }}
+
+        <button class="btn btn-primary btn-block" type="submit">Complete registration</button>
+        <p class="fine">One registration per email address. Your details are used only for this event.</p>
+      </form>
+    </div>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/sky.js') }}?v=7"></script>{% endblock %}

@@ -1,0 +1,54 @@
+{# Shared pieces. Decorative SVG is aria-hidden. #}
+{% macro star(cls='') -%}
+<svg class="star-glyph {{ cls }}" viewBox="-16 -16 32 32" aria-hidden="true" focusable="false"><path d="M0-15C1.4-5 5-1.4 15 0 5 1.4 1.4 5 0 15-1.4 5-5 1.4-15 0-5-1.4-1.4-5 0-15Z" fill="currentColor"/></svg>
+{%- endmacro %}
+
+{% macro wordmark() -%}
+<span class="wordmark">{{ star('wm-star') }}<span>ASTRA</span></span>
+{%- endmacro %}
+
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+{%- if name == 'sky' %}<circle cx="12" cy="12" r="9"/><path d="M12 5.5c.5 3.5 2.5 5.5 6 6-3.5.5-5.5 2.5-6 6-.5-3.5-2.5-5.5-6-6 3.5-.5 5.5-2.5 6-6Z"/>
+{%- elif name == 'people' %}<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M16 5.6a3 3 0 0 1 0 5.8M18 14.4c1.7.6 2.6 2.2 3 4.6"/>
+{%- elif name == 'scan' %}<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M4 12h16"/>
+{%- elif name == 'event' %}<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>
+{%- elif name == 'out' %}<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/>
+{%- elif name == 'search' %}<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>
+{%- elif name == 'camera' %}<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.2-2h5.6L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.3"/>
+{%- elif name == 'image' %}<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4.5L13 16l3-3 4 4"/>
+{%- elif name == 'sound' %}<path d="M5 9.5h3l4-3.5v12l-4-3.5H5Z"/><path d="M15.5 9a4 4 0 0 1 0 6M17.8 6.8a7 7 0 0 1 0 10.4"/>
+{%- elif name == 'mute' %}<path d="M5 9.5h3l4-3.5v12l-4-3.5H5Z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>
+{%- elif name == 'download' %}<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>
+{%- elif name == 'print' %}<path d="M7 9V4.5h10V9M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-5A1.5 1.5 0 0 1 5.5 9h13a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17"/><rect x="7" y="14" width="10" height="6" rx="1"/>
+{%- elif name == 'mail' %}<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7.5 8 6 8-6"/>
+{%- elif name == 'check' %}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{%- elif name == 'warn' %}<path d="M12 4 3 19.5h18Z"/><path d="M12 10v4.5M12 17.2v.1"/>
+{%- elif name == 'external' %}<path d="M14 5h5v5M19 5l-8 8M17 14v4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 18V9a1.5 1.5 0 0 1 1.5-1.5H10"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+{%- if status == 'CHECKED_IN' -%}
+<span class="badge badge-in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.6 6.4 14.5 8 9.6 9.6 8 14.5 6.4 9.6 1.5 8 6.4 6.4Z" fill="currentColor"/></svg>Checked in</span>
+{%- elif status == 'INVALID' -%}
+<span class="badge badge-bad"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Invalid</span>
+{%- else -%}
+<span class="badge badge-reg"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Registered</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro time(iso) -%}
+{%- if iso -%}<time datetime="{{ iso }}" data-local>{{ iso.replace('T', ' ').replace('+00:00', ' UTC') }}</time>{%- else -%}<span class="muted">Not yet</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro monogram(name) -%}
+<span class="mono-ring" aria-hidden="true">{{ (name.split()[0][:1] ~ (name.split()[-1][:1] if name.split()|length > 1 else ''))|upper }}</span>
+{%- endmacro %}
+
+{# Chart-border coordinate ticks (decorative; they frame the star chart like an atlas plate). #}
+{% macro ticks() -%}
+<div class="ticks ticks-x" aria-hidden="true">{% for h in range(0, 25, 3) %}<span>{{ h }}h</span>{% endfor %}</div>
+<div class="ticks ticks-y" aria-hidden="true">{% for d in ['+60°', '+30°', '0°', '−30°', '−60°'] %}<span>{{ d }}</span>{% endfor %}</div>
+{%- endmacro %}

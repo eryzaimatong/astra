@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from '_motifs.html' import wordmark, icon %}
+{% block body_class %}page-admin{% endblock %}
+{% block shell %}
+<div class="shell">
+  <aside class="sidebar">
+    <a href="{{ url_for('admin.dashboard') }}" class="brand" aria-label="ASTRA Mission Control">{{ wordmark() }}</a>
+    <nav class="side-nav" aria-label="Organizer">
+      <a href="{{ url_for('admin.dashboard') }}" {% if active == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('sky') }}<span>Mission Control</span></a>
+      <a href="{{ url_for('admin.attendees') }}" {% if active == 'attendees' %}aria-current="page"{% endif %}>{{ icon('people') }}<span>Attendees</span></a>
+      <a href="{{ url_for('admin.scan') }}" {% if active == 'scan' %}aria-current="page"{% endif %}>{{ icon('scan') }}<span>Arrival check-in</span></a>
+      <a href="{{ url_for('admin.settings') }}" {% if active == 'settings' %}aria-current="page"{% endif %}>{{ icon('event') }}<span>Event</span></a>
+    </nav>
+    <div class="side-foot">
+      <p class="side-event"><span>Now running</span><strong>{{ event.event_name }}</strong></p>
+      <a class="side-link" href="{{ url_for('public.register') }}" target="_blank" rel="noopener">{{ icon('external') }}<span>Public registration</span></a>
+      <form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="side-link" type="submit">{{ icon('out') }}<span>Sign out</span></button></form>
+    </div>
+  </aside>
+  <main id="main" class="stage">
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% if msgs %}<div class="flashes" role="status">{% for cat, m in msgs %}<p class="flash flash-{{ cat }}">{{ m }}</p>{% endfor %}</div>{% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

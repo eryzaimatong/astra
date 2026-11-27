@@ -1,0 +1,9 @@
+.venv
+instance
+tests
+docs
+.env
+.env.*
+.pytest_cache
+__pycache__
+requirements-dev.txt

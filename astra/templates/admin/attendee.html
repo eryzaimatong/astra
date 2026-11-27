@@ -1,0 +1,60 @@
+{% extends 'admin/base.html' %}
+{% from '_motifs.html' import time, status_badge, icon, monogram %}
+{% block title %}{{ a.full_name }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url_for('admin.attendees') }}">Attendees</a><span aria-hidden="true">/</span><span>{{ a.full_name }}</span></nav>
+<header class="page-head">
+  <div class="id-head">
+    {{ monogram(a.full_name) }}
+    <div><h1 class="page-title">{{ a.full_name }}</h1><p class="page-sub">{{ a.organization }}</p></div>
+  </div>
+  {{ status_badge(a.status) }}
+</header>
+
+<div class="detail">
+  <section class="tile">
+    <h2 class="tile-title">Registration</h2>
+    <dl class="kv">
+      <div><dt>Star ID</dt><dd class="tnum">{{ a.star_id }}</dd></div>
+      <div><dt>Email</dt><dd>{{ a.email }}</dd></div>
+      <div><dt>Contact number</dt><dd>{{ a.phone }}</dd></div>
+      <div><dt>Registered</dt><dd>{{ time(a.registered_at) }}</dd></div>
+      <div><dt>Arrived</dt><dd>{{ time(a.checked_in_at) }}</dd></div>
+      <div><dt>Confirmation email</dt><dd>
+        {% if a.email_status == 'sent' %}Sent
+        {% elif a.email_status == 'saved_locally' %}Not sent, email is not configured
+        {% elif a.email_status == 'failed' %}Failed{% if a.email_error %}<span class="muted block">{{ a.email_error }}</span>{% endif %}
+        {% else %}Sending{% endif %}</dd></div>
+    </dl>
+    <div class="actions actions-left">
+      <form method="post" action="{{ url_for('admin.resend', attendee_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost" type="submit">{{ icon('mail') }}Resend confirmation</button></form>
+      {% if a.status == 'INVALID' %}
+      <form method="post" action="{{ url_for('admin.set_validity', attendee_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="restore"><button class="btn btn-ghost" type="submit">Restore pass</button></form>
+      {% else %}
+      <form method="post" action="{{ url_for('admin.set_validity', attendee_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="invalidate"><button class="btn btn-danger" type="submit">Mark pass invalid</button></form>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="tile tile-paper tile-pass">
+    <h2 class="tile-title">Celestial Pass</h2>
+    <div class="qr-frame"><img src="{{ url_for('public.pass_qr', token=a.token) }}" width="180" height="180" alt="QR code for {{ a.star_id }}"></div>
+    <div class="actions">
+      <a class="btn btn-ghost" href="{{ url_for('public.celestial_pass', token=a.token) }}" target="_blank" rel="noopener">{{ icon('external') }}Open pass</a>
+      <a class="btn btn-ghost" href="{{ url_for('public.pass_qr', token=a.token, download=1) }}">{{ icon('download') }}QR</a>
+    </div>
+  </section>
+
+  <section class="tile tile-history">
+    <h2 class="tile-title">Scan history</h2>
+    <ul class="activity">
+      {% for h in history %}
+      <li class="act act-{{ h.result | lower }}"><span class="act-icon" aria-hidden="true"></span>
+        <span class="act-main"><strong>{{ {'CHECKED_IN':'Star illuminated','DUPLICATE':'Already checked in','REVOKED':'Pass revoked','INVALID':'Unrecognized signal'}[h.result] }}</strong>
+        <span class="muted">{% if h.operator %}Scanned by {{ h.operator }}{% endif %}</span></span>
+        <span class="act-time">{{ time(h.scanned_at) }}</span></li>
+      {% else %}<li class="empty">This pass hasn't been scanned yet.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}
