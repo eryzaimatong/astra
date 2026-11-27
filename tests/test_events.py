@@ -300,3 +300,20 @@ def test_old_pass_links_redirect(client, app):
     login(client)
     token = token_from(register(client, event_slug(app, create_event(client))))
     assert client.get(f"/pass/{token}").status_code in (301, 308)
+
+
+def test_walkin_ticket_is_emailed_immediately(client, app, smtp_sink):
+    login(client)
+    eid = create_event(client)
+    page = f"/admin/events/{eid}/scan"
+    api(client, "POST", f"/api/events/{eid}/walkin", {"full_name": "Walk In", "email": "walk@example.com",
+                                                   "organization": "", "phone": "", "consent": True}, page=page)
+    assert len(smtp_sink.messages) == 1
+    assert rows(app, "SELECT status FROM email_log")[0]["status"] == "sent"
+
+
+def test_wrong_pin_keeps_the_staff_name(client, app):
+    login(client)
+    slug = event_slug(app, create_event(client, staff_pin="482913"))
+    _, r = staff_login(app, slug, pin="000000", name="Gate B Marco")
+    assert r.status_code == 401 and 'value="Gate B Marco"' in r.get_data(as_text=True)

@@ -13,7 +13,7 @@
       <div class="field"><label for="f-pin">Door PIN</label>
         <input id="f-pin" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required></div>
       <div class="field"><label for="f-name">Your name or station</label>
-        <input id="f-name" name="staff_name" maxlength="40" placeholder="Gate A, Liza" required>
+        <input id="f-name" name="staff_name" maxlength="40" placeholder="Gate A, Liza" value="{{ request.form.get('staff_name', '') }}" required>
         <p class="field-msg">Shown in the log next to each check-in you make.</p></div>
       <button class="btn btn-primary btn-block" type="submit">Open the scanner</button>
     </form>

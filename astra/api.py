@@ -97,6 +97,8 @@ def walkin(event_id):
         a = registry.register(conn, g.event, data, source="walk-in", enforce_state=False)
     except registry.Duplicate as dup:
         a = dup.row
+    else:
+        mailq.process(dict(current_app.config), conn, limit=1, attendee_id=a["id"])  # send their ticket now
     return _verdict(registry.check_in(conn, event_id, operator=g.operator, attendee_id=a["id"]), event_id)
 
 
