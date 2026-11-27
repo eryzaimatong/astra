@@ -1,0 +1,28 @@
+== Stage 1 form ==
+phone '09171234567' (302, [])
+phone '+639171234567' (302, [])
+phone '0917 123 4567' (302, [])
+phone '0917-123-4567' (302, [])
+phone '12345' (422, ['Use 7�15 digits; you may include +, spaces, dashes or brackets.'])
+phone '+1 (555) 000-0000 ext' (422, ['Use 7�15 digits; you may include +, spaces, dashes or brackets.'])
+stored phones: ['09171234567', '+639171234567', '0917 123 4567', '0917-123-4567']
+typo domain gmial.com accepted: (302, [])
+name 'José Ñuñez Jr.' (302, [])
+name 'Madonna' (302, [])
+name "Seán O'Brien-Smith III" (302, [])
+name '  Spaced  Name  ' (302, [])
+name 'Name 😀 Emoji' (302, [])
+name 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' (422, ['That name is too long (120 characters max).'])
+stored names: ['José Ñuñez Jr.', 'Madonna', "Seán O'Brien-Smith III", 'Spaced Name', 'Name 😀 Emoji']
+privacy notice / consent checkbox present: False False
+consent column in schema: False
+server rejects missing CSRF/empty: 400
+server rejects oversized (MAX_CONTENT_LENGTH 64KB): 413
+== duplicates / multi-event ==
+same email twice: (302, []) (422, ['This email is already registered. Check your inbox for your Celestial Pass, or ask the organizers for help.'])
+events table exists: False
+email column globally UNIQUE (blocks same person at a 2nd event): True
+== rate limiting ==
+60 rapid registrations from one client: {302: 60} 4.3s (no limiter)
+== routes ==
+['/', '/admin', '/admin/attendees', '/admin/attendees.csv', '/admin/attendees/<int:attendee_id>', '/admin/attendees/<int:attendee_id>/resend', '/admin/attendees/<int:attendee_id>/validity', '/admin/login', '/admin/logout', '/admin/scan', '/admin/settings', '/api/scan', '/api/summary', '/pass/<token>', '/pass/<token>/qr.png', '/pass/<token>/status', '/registered/<token>']
