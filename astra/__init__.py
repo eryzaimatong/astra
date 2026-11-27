@@ -63,6 +63,9 @@ def create_app(test_config=None):
         SMTP_PASSWORD=env("SMTP_PASSWORD"), SMTP_SECURITY=env("SMTP_SECURITY", "starttls"),
         MAIL_FROM=env("MAIL_FROM") or env("SMTP_USER"), MAIL_DAILY_LIMIT=int(env("MAIL_DAILY_LIMIT")) if env("MAIL_DAILY_LIMIT") else None,
         MAIL_ASYNC=not SERVERLESS, CRON_SECRET=env("CRON_SECRET"),
+        # registrations per IP per 10 min. Carrier-grade NAT and campus/venue wifi put hundreds of people on
+        # one IP, so this is only a flood guard; the per-email limit and honeypot do the real work.
+        REG_IP_LIMIT=(int(env("REG_IP_LIMIT", "1000") or 1000), 600),
     )
     if test_config:
         app.config.update(test_config)

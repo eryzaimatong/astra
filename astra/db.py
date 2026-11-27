@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS email_log (
     sent_at         TEXT,
     next_attempt_at TEXT
 );
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rate_limits (
     key          TEXT PRIMARY KEY,
     window_start INTEGER NOT NULL,
@@ -124,6 +128,8 @@ ADDED_COLUMNS = {
                   ("qr_png", "BLOB")],
     "checkins": [("event_id", "INTEGER")],
 }
+
+SCHEMA_VERSION = "3"  # bump whenever SCHEMA, INDEXES or migrate() change
 
 STAR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O/1/I/L
 
@@ -258,9 +264,21 @@ def migrate(conn):
                          "(status IN ('REGISTERED','CHECKED_IN','INVALID','CANCELLED'))")
 
 
+def schema_is_current(conn):
+    try:
+        row = conn.one("SELECT value FROM meta WHERE key = 'schema_version'")
+    except Exception:  # meta table doesn't exist yet (fresh or v1 database)
+        if not conn.pg:
+            return False
+        return False
+    return bool(row) and row["value"] == SCHEMA_VERSION
+
+
 def init_db(target):
     conn = connect(target)
     try:
+        if schema_is_current(conn):
+            return  # cold starts on serverless: one query instead of ~20 DDL round trips
         schema = _pg(SCHEMA) if conn.pg else SCHEMA
         migrate(conn)
         for stmt in filter(None, (s.strip() for s in schema.split(";"))):
@@ -268,6 +286,8 @@ def init_db(target):
         migrate(conn)  # adds columns to any table that pre-existed
         for stmt in INDEXES:
             conn.execute(stmt)
+        conn.execute("INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (SCHEMA_VERSION,))
     finally:
         conn.close()
 

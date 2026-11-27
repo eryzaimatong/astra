@@ -14,7 +14,6 @@ from .validation import clean_name, clean_text, normalize_email, normalize_phone
 
 bp = Blueprint("public", __name__)
 
-REG_IP_LIMIT = (300, 600)      # per IP per 10 min: carrier-grade NAT puts whole crowds behind one IP
 REG_EMAIL_LIMIT = (6, 3600)    # per event+email per hour
 FIND_IP_LIMIT = (30, 3600)
 FIND_EMAIL_LIMIT = (3, 3600)
@@ -118,7 +117,7 @@ def event_page(slug):
     if request.form.get("website"):  # honeypot
         abort(400)
     ip = auth.client_ip()
-    if _limited(f"reg-ip:{ip}", REG_IP_LIMIT):
+    if _limited(f"reg-ip:{ip}", tuple(current_app.config["REG_IP_LIMIT"])):
         return _render_event(ev, request.form, notice=("limit", "Lots of people are registering from your network right now. Wait a minute and submit again."), status=429)
     v, errors = _read_registration(ev, request.form)
     if v["email"] and _limited(f"reg-email:{ev['id']}:{v['email']}", REG_EMAIL_LIMIT):
