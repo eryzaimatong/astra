@@ -146,7 +146,7 @@ def test_custom_fields_per_event(client, app):
     assert "2nd" in rows(app, "SELECT extra FROM attendees")[0]["extra"]
 
 
-def test_crowd_on_one_ip_is_not_locked_out_but_one_email_is_limited(client, app):
+def test_crowd_on_one_ip_is_not_locked_out_but_one_email_is_limited(client, app, frozen_window):
     login(client)
     slug = event_slug(app, create_event(client))
     codes = [register(app.test_client(), slug, email=f"cgnat{i}@example.com").status_code for i in range(50)]
@@ -201,7 +201,7 @@ def test_staff_pin_scopes_access_to_one_event(client, app):
     assert wrong["result"] == "WRONG_EVENT" and "Event B" in wrong["message"]
 
 
-def test_wrong_pin_rejected_and_rate_limited(client, app):
+def test_wrong_pin_rejected_and_rate_limited(client, app, frozen_window):
     login(client)
     slug = event_slug(app, create_event(client, staff_pin="482913"))
     codes = [staff_login(app, slug, pin="000000")[1].status_code for _ in range(12)]

@@ -89,7 +89,7 @@ def test_bad_submissions_cannot_lock_out_an_email(client, app):
 
 
 # minor: PIN guessing is limited per event across all IPs too
-def test_pin_guessing_limited_across_ips(client, app):
+def test_pin_guessing_limited_across_ips(client, app, frozen_window):
     login(client)
     slug = event_slug(app, create_event(client, staff_pin="482913"))
     codes = []

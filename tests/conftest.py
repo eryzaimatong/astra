@@ -157,3 +157,11 @@ def rows(app, sql, args=()):
         return [dict(r) for r in c.execute(sql, args).fetchall()]
     finally:
         c.close()
+
+
+@pytest.fixture
+def frozen_window(monkeypatch):
+    """Rate limits count in fixed windows (db.hit). Freeze the clock inside one window so a test run that
+    happens to cross a window boundary cannot reset the counter halfway through the test."""
+    import types
+    monkeypatch.setattr("astra.db.time", types.SimpleNamespace(time=lambda: 1_800_000_000.0))

@@ -3,7 +3,7 @@ from astra import db as dbm
 from conftest import create_event, event_slug, login, make_app, register
 
 
-def test_ip_limit_is_generous_by_default_and_configurable(tmp_path):
+def test_ip_limit_is_generous_by_default_and_configurable(tmp_path, frozen_window):
     app = make_app(tmp_path)
     assert app.config["REG_IP_LIMIT"][0] >= 1000  # a whole campus can share one carrier/venue IP
     small = make_app(tmp_path / "s", REG_IP_LIMIT=(3, 600))
