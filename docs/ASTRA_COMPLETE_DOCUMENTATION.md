@@ -4,7 +4,7 @@ Event registration, QR ticketing and door check-in
 
 | | |
 |---|---|
-| Revision | d78fac4 (branch main) |
+| Version | 1.0 |
 | Date | 28 November 2026 |
 
 ## 1. Project overview
@@ -30,7 +30,7 @@ Small organizing teams, typically student groups, run events with spreadsheets, 
 
 ### 1.4 Design concept
 
-The visual identity is based on an observatory. Each registered person is represented as a star in a constellation; the registration page, the ticket and the organizer dashboard draw this chart from real registration data. The palette is midnight navy, champagne gold, lavender and chart-paper cream. The chart is decorative on public pages and functional on the organizer dashboard, where each star links to the attendee's record and its color shows whether the person has arrived.
+The visual identity is based on an observatory. Each registered person is drawn as a star in a constellation, and the chart is generated from the registration data on the event page, the ticket and the organizer dashboard. The palette consists of midnight navy, champagne gold, lavender and a cream paper tone. On public pages the chart is decorative. On the organizer dashboard it is functional: each star links to the attendee's record, and its color shows whether the person has arrived.
 
 ### 1.5 Distinguishing characteristics
 
@@ -45,11 +45,13 @@ Every feature below is implemented. Section 2.13 lists limitations and unimpleme
 
 ### 2.1 Public events page
 
-Location: `/`. Lists published and closed events that have not ended, with date, venue and a status label (Registration open, Full, Registration closed, Opens soon, Cancelled). When no event qualifies, it shows a message that no events are open. Draft events never appear.
+Location: the root address. Lists published and closed events that have not ended, with date, venue and a status label (Registration open, Full, Registration closed, Opens soon, Cancelled). When no event qualifies, it shows a message that no events are open. Draft events never appear.
 
 ### 2.2 Event page and registration
 
 Location: `/e/<link name>`. Shows the title, date and time in Philippine Time, venue with an optional map link, an optional banner image and description, and the number of seats remaining when a capacity is set. The registration form collects full name, email address, school, company or group, and mobile number, plus any extra questions the organizer defined, and requires acceptance of the privacy notice.
+
+![Event page with the registration form](images/event-page.png)
 
 The page adapts to the event's state. Instead of the form it can show Event full, This event was cancelled, This event has ended, Registration is closed, Registration opens at a stated time, or Registration closed on a stated date. A draft event is visible only to its owner, with a notice that it is a preview.
 
@@ -69,11 +71,15 @@ On phones, a Register now button beneath the event details scrolls to the form. 
 | Repeated submission | Submitting the same form repeatedly, for example by tapping the button several times, creates one registration |
 | Bot protection | A hidden field rejects automated submissions; per-address and per-network rate limits apply |
 
+![Prompt shown when an email address appears to be mistyped](images/registration-form-typo-hint.png)
+
 Fields are checked in the browser when the person leaves them, and the server repeats every check. Values typed into a form are retained when errors are returned.
 
 ### 2.4 Ticket page
 
 Location: `/t/<token>`, reached immediately after registration and from the email. It shows the event, date and time, venue, the attendee's name and group, a ticket code in the form AST-XXXX-XXXX, the QR code, and the current status (Registered, Checked in, Invalid). A small constellation on the ticket shows the attendee's own group of six stars.
+
+![Ticket page shown immediately after registration](images/ticket.png)
 
 Actions: Save ticket image (a portrait PNG suitable for a phone gallery), Add to calendar (an `.ics` file), and Print. A line below the ticket reports whether the confirmation email has been sent, is being sent or could not be sent, and in the last case states that the ticket still works at the door.
 
@@ -93,6 +99,8 @@ Location: `/e/<link name>/find-ticket`, linked as Find my ticket. A person enter
 
 Location: `/e/<link name>/door` for staff, `/admin/events/<id>/scan` for organizers. Staff first sign in at `/e/<link name>/staff` with the event's door PIN and a station name such as Gate A, which is recorded with every check-in they perform.
 
+![Door screen after a successful check-in](images/door-checked-in.png)
+
 The screen shows a large verdict panel, the event's check-in counter (for example 142 of 200), the camera, and manual tools.
 
 | Verdict | Color | Meaning |
@@ -101,9 +109,15 @@ The screen shows a large verdict panel, the event's check-in counter (for exampl
 | Already checked in | Amber | The ticket was used earlier; the time and the staff member are shown |
 | Ticket revoked | Red | An organizer marked the ticket invalid |
 | Registration cancelled | Red | The registration was cancelled |
-| Wrong event | Red | The ticket is genuine but belongs to another event, which is named |
+| Wrong event | Red | The ticket is valid but belongs to another event, which is named |
 | Not a valid ticket | Red | The code matches no ticket |
 | Saved, not verified | Blue | No network connection; see below |
+
+![Verdict for a ticket that was already used](images/door-already-checked-in.png)
+
+![Verdict for a code that matches no ticket](images/door-not-a-valid-ticket.png)
+
+![Verdict for a ticket issued for a different event](images/door-wrong-event.png)
 
 Each verdict also carries a symbol and wording, so it is not conveyed by color alone. A short tone and a vibration accompany results on devices that support them; sound can be switched off.
 
@@ -114,6 +128,8 @@ Offline behavior: if the network is unavailable, scans are stored on the device 
 ### 2.8 Organizer dashboard
 
 Location: `/admin/events/<id>`, titled with the event name. It contains:
+
+![Event overview with the star chart, attendance dial, arrivals timeline and group breakdown](images/dashboard.png)
 
 - A star chart of all registrants. Gold stars have checked in, lavender stars are expected, and a rose cross marks an invalid ticket. Selecting a star opens that person's record.
 - An attendance dial showing the percentage checked in, with counts for checked in, not here yet, registered in total and invalid.
@@ -129,6 +145,10 @@ The page refreshes itself every eight seconds while open and also drains the ema
 
 Location: `/admin/events/<id>/attendees`. A searchable table with filters All, Not here yet, Checked in, Cancelled, Invalid and No-shows (registered people who never arrived), each with its count. Export CSV downloads the current filtered list.
 
+![Attendee list with filters and search](images/attendees.png)
+
+![Attendee record](images/attendee-record.png)
+
 An attendee's record shows their details, which can be edited, the ticket code and QR code, the consent timestamp, check-in time and staff member, answers to extra questions, and a history of scans and emails. Actions: Save details, Resend ticket, Mark ticket invalid (and Restore ticket), and Cancel registration, which frees the seat and stops the ticket from scanning. Restoring a cancelled registration is refused if the event is full.
 
 The CSV (the ticket code is in the column `star_id`) contains ticket code, name, email, group, phone, status, source (online or walk-in), registration and check-in times in UTC, the staff member, the consent time, and one column per extra question. Cells that begin with a formula character are prefixed so that spreadsheet software treats them as text.
@@ -136,6 +156,8 @@ The CSV (the ticket code is in the column `star_id`) contains ticket code, name,
 ### 2.10 Event creation and editing
 
 Location: `/admin/events/new` and `/admin/events/<id>/edit`.
+
+![Event form](images/event-form.png)
 
 | Field | Notes |
 |---|---|
@@ -158,6 +180,8 @@ When saving an existing event, a checkbox offers to email registrants if the dat
 
 Email everyone (`/admin/events/<id>/announce`) sends a subject and message to all active registrants, each message also carrying the event details and the recipient's ticket link. Email delivery (`/admin/email`) lists every email with its result, attempts and error, shows sent, queued and failing totals and the 24-hour count against the daily cap, and offers Send queued now.
 
+![Email delivery log](images/email-delivery.png)
+
 ### 2.12 Accounts and administration
 
 | Function | Location | Notes |
@@ -170,6 +194,10 @@ Email everyone (`/admin/events/<id>/announce`) sends a subject and message to al
 | Health check | `/healthz` | Public; reports database reachability |
 | Email retry job | `/api/cron/email` | Requires a bearer secret; used by the scheduler |
 
+![Organizer sign-in](images/organizer-sign-in.png)
+
+![Team management](images/team.png)
+
 ### 2.13 Limitations and features not implemented
 
 - There is no waiting list; a full event shows Event full until someone cancels.
@@ -177,7 +205,7 @@ Email everyone (`/admin/events/<id>/announce`) sends a subject and message to al
 - Events have one owner; two organizers cannot manage the same event.
 - Camera scanning requires the scanner library to load from an external content network.
 - Organizer password recovery is performed by the owner; there is no self-service reset by email.
-- Real-world checks on physical phones and on Outlook and Yahoo rendering have not been performed (see the audit document).
+- Checks on physical phones and on how messages render in Outlook and Yahoo have not been performed (see the audit document).
 
 ## 3. User guide
 
@@ -278,6 +306,12 @@ The day before: confirm date, venue and map link on the overview; confirm that E
 
 Public pages share a top bar with the ASTRA mark, which returns to the events list, and a link to Organizer sign-in. The registration and sign-in screens use a split layout: a night-sky panel with the star chart on the left and a cream form panel on the right; on phones the panels stack.
 
+![Events list](images/organizer-events.png)
+
+![Event page on a phone](images/event-page-mobile.png)
+
+![Door screen on a phone](images/door-mobile.png)
+
 Organizer pages use a sidebar (a bottom tab bar on phones). The top level contains Events, Email delivery and, for the owner, Team. When an event is open, a group named after the event appears with Overview, Attendees, Check-in, Email everyone and Edit event. The bottom of the sidebar shows the signed-in account and Sign out.
 
 The door screen is a separate full-width layout with a fixed header showing the event name, the signed-in station, the check-in counter and either Sign out (door staff) or Back to event (organizers), followed by the verdict panel, camera, manual tools and a log of scans made on the device.
@@ -363,7 +397,7 @@ Check-in. The door page posts a scanned code to `/api/events/<id>/scan`. `regist
 
 ### 5.8 Principal dependencies
 
-Runtime dependencies are declared in `requirements.txt`: Flask (3.0 or later), qrcode with the Pillow extra, python-dotenv and psycopg with its binary extra. Development and test dependencies in `requirements-dev.txt` add pytest and OpenCV (headless), which the tests use to decode generated QR images. The PDF build script additionally uses the `markdown` package and Google Chrome.
+Runtime dependencies are declared in `requirements.txt`: Flask (3.0 or later), qrcode with the Pillow extra, python-dotenv and psycopg with its binary extra. Development and test dependencies in `requirements-dev.txt` add pytest and OpenCV (headless), which the tests use to decode generated QR images. The PDF build script also uses the `markdown` and `pypdf` packages and Google Chrome, and the screenshot script uses Playwright.
 
 ### 5.9 API endpoints
 
@@ -406,8 +440,7 @@ Astra/
     static/                 css/astra.css, js/*.js, favicon, social preview image
   tests/                    pytest suite (103 tests) and shared fixtures
   audit/                    Scripts and evidence from the readiness audit
-  docs/                     This documentation, the audit report and build_pdf.py
-  ASTRA_READINESS_REPORT.md Earlier readiness audit with the event-day runbook
+  docs/                     Documentation, audit, runbook, screenshots and the scripts that build them
   vercel.json               Region, function limits, daily cron, routing
   requirements.txt          Runtime dependencies
   requirements-dev.txt      Runtime plus test dependencies

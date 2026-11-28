@@ -4,7 +4,8 @@
   var dash = document.getElementById('dash');
   if (!dash) return;
   var NS = 'http://www.w3.org/2000/svg';
-  var LABEL = { CHECKED_IN: 'Star illuminated', DUPLICATE: 'Already checked in', REVOKED: 'Pass revoked', INVALID: 'Unrecognized signal' };
+  var LABEL = { CHECKED_IN: 'Checked in', DUPLICATE: 'Already checked in', REVOKED: 'Revoked ticket', INVALID: 'Not a valid ticket',
+    WRONG_EVENT: 'Wrong event', CANCELLED: 'Cancelled registration', UNDONE: 'Check-in undone' };
   var CIRC = 427.3;
   var last = {};
 

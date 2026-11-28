@@ -4,7 +4,7 @@ Assessment of implementation, functionality and deployment readiness
 
 | | |
 |---|---|
-| Revision | d78fac4 (branch main), production deployment of 28 November 2026 |
+| Version | 1.0, covering the main branch and the production deployment of 28 November 2026 |
 | Date | 28 November 2026 |
 
 ## 1. Summary
@@ -15,7 +15,7 @@ Assessment of implementation, functionality and deployment readiness
 
 ### 1.2 Scope of the audit
 
-The audit covered the full repository at revision `d78fac4`: 12 Python modules (about 2,500 lines), 10 public and 11 organizer templates, six JavaScript files, one stylesheet, the database schema and migration code, the deployment configuration, and the live production deployment. The audit changed no application behavior. One test-only change was made (section 4.3).
+The audit covered the full repository as it stood on 28 November 2026: 12 Python modules (about 2,500 lines), 10 public and 11 organizer templates, six JavaScript files, one stylesheet, the database schema and migration code, the deployment configuration, and the live production deployment. The audit changed no application behavior. One test-only change was made (section 4.3).
 
 ### 1.3 Evidence base
 
@@ -84,7 +84,7 @@ None of the implemented features were found to be non-functional. Two behaviors 
 
 ### 3.2 Validation and error handling
 
-Input is validated on the server for every public and organizer form, and again in the browser for immediate feedback. Phone numbers are normalized to E.164, names retain accents and suffixes, and free text has control characters removed. Rate limits are stored in the database so they hold across serverless instances. Errors presented to users carry a plain-language message; server faults additionally show a short reference identifier that is also written to the log.
+Input is validated on the server for every public and organizer form, and again in the browser for immediate feedback. Phone numbers are normalized to E.164, names retain accents and suffixes, and free text has control characters removed. Rate limits are stored in the database so they hold across serverless instances. Errors presented to users carry a plain-language message; server faults also show a short reference identifier that is also written to the log.
 
 ## 4. Technical assessment
 
@@ -124,7 +124,7 @@ Server processing time under a 200-registration drill from a single IP was 25 ms
 
 ## 5. User experience
 
-A first-time attendee needs no instructions: the event page leads with the title, date and venue, the form has four labeled fields, and the ticket appears at once. Organizer screens follow a fixed pattern (event list, event overview, attendees, check-in) and use plain labels. The door screen was designed around a queue of people: one large verdict, color plus an icon character and text, sound and vibration cues, and manual fallbacks.
+A first-time attendee needs no instructions: the event page leads with the title, date and venue, the form has four labeled fields, and the ticket appears at once. Organizer screens follow a fixed pattern (event list, event overview, attendees, check-in) and use plain labels. The door screen is intended for use with a queue of people. It shows one large verdict, color plus an icon character and text, sound and vibration cues, and manual fallbacks.
 
 Accessibility was checked with Lighthouse (100 on nine screens), keyboard traversal (skip link first, visible focus on every control), 200 percent zoom equivalence (no horizontal scrolling at 640 px) and touch-target sizing (44 px minimum on form controls and door buttons). Testing with a screen reader was not performed.
 

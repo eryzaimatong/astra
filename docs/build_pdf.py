@@ -22,51 +22,56 @@ DOCS = Path(__file__).resolve().parent
 SOURCES = [
     ("ASTRA_PROJECT_AUDIT.md", "ASTRA Project Audit"),
     ("ASTRA_COMPLETE_DOCUMENTATION.md", "ASTRA Complete Documentation"),
+    ("ASTRA_EVENT_DAY_RUNBOOK.md", "ASTRA Event-Day Runbook"),
 ]
 
-SANS = "Calibri, 'Segoe UI', Arial, sans-serif"
-SERIF = "Cambria, Georgia, 'Times New Roman', serif"
-MONO = "Consolas, 'Courier New', monospace"
+SANS = "Arial, 'Helvetica Neue', Helvetica, sans-serif"
+SERIF = SANS  # one family throughout the document
+MONO = "'Courier New', Courier, monospace"
 
 CSS = """
-@page { size: A4; margin: 24mm 21mm 26mm 21mm;
-  @bottom-left { content: "__FOOTER__"; font: 8.5pt __SANS__; color: #5a6075; }
-  @bottom-right { content: counter(page); font: 8.5pt __SANS__; color: #5a6075; } }
+@page { size: A4; margin: 25mm 22mm 25mm 22mm;
+  @bottom-left { content: "__FOOTER__"; font: 8pt __SANS__; color: #555555; }
+  @bottom-right { content: counter(page); font: 8pt __SANS__; color: #555555; } }
 @page :first { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
-html { font-size: 10.5pt; }
-body { font-family: __SERIF__; color: #1c2033; line-height: 1.5; margin: 0; }
-h1, h2, h3, h4, th, .toc, .meta, .small { font-family: __SANS__; }
-h2 { font-size: 16pt; font-weight: 600; color: #141b34; margin: 0 0 6mm; padding-bottom: 2mm; border-bottom: 0.6pt solid #9aa0b4;
-     break-before: page; break-after: avoid; }
-h3 { font-size: 12.5pt; font-weight: 600; color: #141b34; margin: 7mm 0 2.5mm; break-after: avoid; }
-h4 { font-size: 11pt; font-weight: 600; color: #2a3150; margin: 5mm 0 2mm; break-after: avoid; }
-p { margin: 0 0 3.2mm; text-align: left; orphans: 3; widows: 3; }
-ul, ol { margin: 0 0 3.5mm 6mm; padding-left: 4mm; } li { margin-bottom: 1.2mm; }
+html { font-size: 10pt; }
+body { font-family: __SANS__; color: #1a1a1a; line-height: 1.55; margin: 0; }
+h2 { font-size: 15pt; font-weight: 700; color: #000000; margin: 0 0 7mm; padding-bottom: 2.5mm; border-bottom: 0.75pt solid #000000;
+     break-before: page; break-after: avoid; line-height: 1.25; }
+h3 { font-size: 11.5pt; font-weight: 700; color: #000000; margin: 8mm 0 3mm; break-after: avoid; line-height: 1.3; }
+h4 { font-size: 10pt; font-weight: 700; color: #000000; margin: 5.5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 3.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 4mm 6mm; padding-left: 4.5mm; } li { margin-bottom: 1.6mm; }
 strong { font-weight: 700; }
-a { color: #1c2033; text-decoration: none; }
-code { font-family: __MONO__; font-size: 0.88em; background: #eff0f5; padding: 0 1.2mm; border-radius: 1mm; }
-pre { font-family: __MONO__; font-size: 8.8pt; line-height: 1.45; background: #f3f4f8; border-left: 1.2mm solid #9aa0b4;
-      padding: 3mm 4mm; margin: 0 0 4mm; white-space: pre-wrap; word-break: break-word; break-inside: avoid; }
+a { color: #000000; text-decoration: none; }
+code { font-family: __MONO__; font-size: 0.9em; background: #f0f0f0; padding: 0 1mm; }
+pre { font-family: __MONO__; font-size: 8.6pt; line-height: 1.45; background: #f5f5f5; border: 0.5pt solid #cccccc;
+      padding: 3mm 4mm; margin: 0 0 5mm; white-space: pre-wrap; word-break: break-word; break-inside: avoid; }
 pre code { background: none; padding: 0; font-size: inherit; }
-table { width: 100%; border-collapse: collapse; margin: 1mm 0 5mm; font-size: 9pt; font-family: __SANS__; line-height: 1.35; }
-th { text-align: left; font-weight: 600; background: #e6e8f0; color: #141b34; padding: 1.8mm 2.4mm; border: 0.5pt solid #b4b8c8; }
-td { vertical-align: top; padding: 1.7mm 2.4mm; border: 0.5pt solid #c9ccd9; }
+table { width: 100%; border-collapse: collapse; margin: 1mm 0 6mm; font-size: 8.6pt; line-height: 1.4; }
+th { text-align: left; font-weight: 700; background: #ebebeb; color: #000000; padding: 2mm 2.6mm; border: 0.5pt solid #8c8c8c; }
+td { vertical-align: top; padding: 1.9mm 2.6mm; border: 0.5pt solid #b3b3b3; }
 thead { display: table-header-group; } tr { break-inside: avoid; }
 td code { font-size: 0.92em; word-break: break-word; }
-.title-page { height: 297mm; box-sizing: border-box; padding: 62mm 26mm 30mm; display: flex; flex-direction: column; break-after: page; }
-.title-page .brand { font: 600 11pt __SANS__; letter-spacing: 0.32em; color: #6b7088; margin-bottom: 20mm; }
-.title-page h1 { font: 600 27pt/1.2 __SANS__; color: #141b34; margin: 0 0 6mm; }
-.title-page .subtitle { font: 13pt/1.45 __SERIF__; color: #3a4160; margin: 0 0 14mm; max-width: 130mm; }
-.title-page .rule { border-top: 0.8pt solid #141b34; width: 40mm; margin-bottom: 8mm; }
+figure { margin: 2mm 0 7mm; text-align: center; break-inside: avoid; }
+figure img { max-width: 100%; max-height: 178mm; border: 0.5pt solid #8c8c8c; }
+figure.narrow img { max-width: 62mm; }
+figure.wide-short img { max-height: 70mm; }
+figcaption { font-size: 8.5pt; color: #333333; margin-top: 2mm; }
+.title-page { height: 297mm; box-sizing: border-box; padding: 70mm 28mm 30mm; display: flex; flex-direction: column; break-after: page; }
+.title-page .brand { font-size: 11pt; font-weight: 700; letter-spacing: 0.3em; color: #333333; margin-bottom: 22mm; }
+.title-page h1 { font-size: 26pt; font-weight: 700; line-height: 1.2; color: #000000; margin: 0 0 7mm; }
+.title-page .subtitle { font-size: 12.5pt; line-height: 1.5; color: #333333; margin: 0 0 16mm; max-width: 125mm; }
+.title-page .rule { border-top: 1pt solid #000000; width: 35mm; margin-bottom: 9mm; }
 .title-page table.meta { width: auto; font-size: 10pt; border: none; margin: 0; }
-.title-page table.meta td { border: none; padding: 1mm 8mm 1mm 0; } .title-page table.meta td:first-child { color: #6b7088; }
+.title-page table.meta td { border: none; padding: 1.2mm 9mm 1.2mm 0; } .title-page table.meta td:first-child { color: #555555; }
 .title-page .spacer { flex: 1; }
-.title-page .small { font-size: 9pt; color: #6b7088; }
+.title-page .small { font-size: 9pt; color: #555555; }
 .toc { break-after: page; } .toc h2 { break-before: auto; }
 .toc ul { list-style: none; margin: 0; padding: 0; }
-.toc li { display: flex; align-items: baseline; margin: 0; padding: 0.7mm 0; font-size: 10pt; }
-.toc li.l1 { font-weight: 600; margin-top: 2.2mm; } .toc li.l2 { padding-left: 6mm; font-size: 9.6pt; color: #2a3150; }
-.toc .t { flex: none; } .toc .dots { flex: 1; border-bottom: 0.6pt dotted #9aa0b4; margin: 0 1.6mm; transform: translateY(-1.2mm); }
+.toc li { display: flex; align-items: baseline; margin: 0; padding: 0.8mm 0; font-size: 9.6pt; }
+.toc li.l1 { font-weight: 700; margin-top: 2.6mm; } .toc li.l2 { padding-left: 6mm; }
+.toc .t { flex: none; } .toc .dots { flex: 1; border-bottom: 0.6pt dotted #777777; margin: 0 1.6mm; transform: translateY(-1.2mm); }
 .toc .pg { flex: none; min-width: 7mm; text-align: right; }
 """
 
@@ -95,7 +100,18 @@ def parse(md_text):
 
 def render(md_body):
     md = markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists", "toc"], extension_configs={"toc": {"permalink": False}})
-    return md.convert(md_body)
+    out = md.convert(md_body)
+    count = [0]
+
+    def figure(m):
+        count[0] += 1
+        alt, src = html.unescape(m.group(1)), m.group(2)
+        cls = "narrow" if "mobile" in src else ("wide-short" if src.rsplit("/", 1)[-1].startswith(("door-already", "door-not", "door-wrong")) else "")
+        uri = (DOCS / src).resolve().as_uri()
+        return (f'<figure class="{cls}"><img src="{uri}" alt="{html.escape(alt)}">'
+                f'<figcaption>Figure {count[0]}. {html.escape(alt)}</figcaption></figure>')
+
+    return re.sub(r'<p><img alt="([^"]*)" src="([^"]+)"\s*/?></p>', figure, out)
 
 
 def toc_entries(body_html):

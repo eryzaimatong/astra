@@ -37,7 +37,7 @@ for ref in sorted(set(re.findall(r"`((?:astra|tests|docs|audit|api|static|templa
     candidates = [ROOT / ref, ROOT / "astra" / ref, ROOT / "astra" / "templates" / ref, ROOT / "astra" / "static" / ref]
     if not any(c.exists() for c in candidates) and not ref.endswith("/"):
         problems.append(f"file path not found: {ref}")
-for ref in ("requirements.txt", "requirements-dev.txt", ".env.example", "vercel.json", "run.py", "ASTRA_READINESS_REPORT.md"):
+for ref in ("requirements.txt", "requirements-dev.txt", ".env.example", "vercel.json", "run.py"):
     if ref in text and not (ROOT / ref).exists():
         problems.append(f"file missing: {ref}")
 

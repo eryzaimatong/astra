@@ -742,3 +742,9 @@ textarea:focus { outline: 2px solid var(--signal); outline-offset: 2px; border-c
 .person-tools { margin-top: 6px; font-size: 14px; }
 .person-tools summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--fg-2); }
 .person-tools form { margin: 6px 0; }
+
+/* On wide screens the sky panel stays in view while a long form scrolls, so the event title, date and venue
+   are always visible next to the form. */
+@media (min-width: 901px) {
+  .split > .plate { position: sticky; top: 0; height: 100vh; min-height: 560px; align-self: start; }
+}

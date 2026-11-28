@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500..600&family=Instrument+Sans:wght@400..600&display=swap">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/astra.css') }}?v=12">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/astra.css') }}?v=13">
 </head>
 <body class="{% block body_class %}{% endblock %}" data-csrf="{{ csrf_token() }}">
   <a class="skip" href="#main">Skip to content</a>
@@ -29,7 +29,7 @@
     {% block content %}{% endblock %}
   </main>
   {% endblock %}
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=12"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=13"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
