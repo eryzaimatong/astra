@@ -4,6 +4,7 @@ Assessment of implementation, functionality and deployment readiness
 
 | | |
 |---|---|
+| Author | Eryza Mae Imatong |
 | Version | 1.0, covering the main branch and the production deployment of 28 November 2026 |
 | Date | 28 November 2026 |
 

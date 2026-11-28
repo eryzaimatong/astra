@@ -8,6 +8,8 @@ ASTRA is a web application for running seminars and similar events. An organizer
 
 It was built for student organizations and small teams in the Philippines, so times are shown in Philippine Time, local mobile number formats are accepted, and registration records consent under the Data Privacy Act of 2012.
 
+Author: Eryza Mae Imatong
+
 Live deployment: <https://astraeventapp.vercel.app>
 
 ## Contents

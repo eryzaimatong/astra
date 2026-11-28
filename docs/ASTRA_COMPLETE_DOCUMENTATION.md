@@ -4,6 +4,7 @@ Event registration, QR ticketing and door check-in
 
 | | |
 |---|---|
+| Author | Eryza Mae Imatong |
 | Version | 1.0 |
 | Date | 28 November 2026 |
 

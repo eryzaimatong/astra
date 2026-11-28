@@ -170,6 +170,15 @@ def locate(pdf_path, entries):
     return pages, len(texts)
 
 
+def set_properties(pdf_path, title, author):
+    """Write the document title and author into the PDF's own properties."""
+    from pypdf import PdfWriter
+    writer = PdfWriter(clone_from=str(pdf_path))
+    writer.add_metadata({"/Title": title, "/Author": author, "/Subject": "ASTRA project documentation"})
+    with open(pdf_path, "wb") as fh:
+        writer.write(fh)
+
+
 def build(md_name, footer, chrome):
     title, subtitle, meta, body = parse((DOCS / md_name).read_text(encoding="utf-8"))
     body_html = render(body)
@@ -178,6 +187,7 @@ def build(md_name, footer, chrome):
     to_pdf(page_html(title, subtitle, meta, body_html, entries, {}, footer), out, chrome)    # pass 1: placeholder numbers
     pages, n = locate(out, entries)
     to_pdf(page_html(title, subtitle, meta, body_html, entries, pages, footer), out, chrome)  # pass 2: real numbers
+    set_properties(out, title, dict(meta).get("Author", ""))
     missing = [t for _, h, t in entries if h not in pages]
     print(f"{out.name}: {n} pages, {len(entries)} contents entries" + (f", UNLOCATED: {missing}" if missing else ""))
 
