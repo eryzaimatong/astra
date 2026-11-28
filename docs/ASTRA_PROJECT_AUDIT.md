@@ -177,7 +177,7 @@ Severity definitions. High: prevents or endangers normal use. Medium: degrades a
 | Is production configured? | Yes. Database, secret key, base URL, owner credentials, mail credentials and cron secret are present |
 | Are external dependencies accounted for? | Yes. Vercel (hosting), Neon (Postgres), Gmail SMTP (mail), unpkg and Google Fonts (static assets) |
 | Does the build succeed? | Yes. The most recent production build completed and the health check reports the database reachable |
-| Are deployments automated? | Yes. The Vercel project is connected to the private GitHub repository; pushes to `main` deploy to production |
+| Are deployments automated? | Yes. The Vercel project is connected to the GitHub repository; pushes to `main` deploy to production |
 | Is email delivery configured? | Yes, using a dedicated Gmail account. Throughput limits apply (A-04) |
 | What remains? | Publish an event (A-01), perform the device checks in section 6, and decide whether to resolve A-02 before the first live event |
 

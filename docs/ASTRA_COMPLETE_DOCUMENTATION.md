@@ -393,7 +393,7 @@ Check-in. The door page posts a scanned code to `/api/events/<id>/scan`. `regist
 | Gmail SMTP | Outgoing mail | Account with two-step verification and an app password |
 | unpkg | Scanner library | Reachable from the door device |
 | Google Fonts | Typefaces | Optional; system fonts are used if unavailable |
-| GitHub | Source repository; deployment trigger | Private repository `eryzaimatong/astra` |
+| GitHub | Source repository; deployment trigger | Public repository `eryzaimatong/astra` |
 
 ### 5.8 Principal dependencies
 
@@ -673,7 +673,7 @@ Scalability notes: the design handles registration bursts of a few hundred over 
 | Ticket | `/t/<token>` |
 | Door sign-in and scanner | `/e/<link name>/staff`, `/e/<link name>/door` |
 | Health check | `/healthz` |
-| Source repository | `https://github.com/eryzaimatong/astra` (private) |
+| Source repository | `https://github.com/eryzaimatong/astra` |
 
 ### 12.2 Commands
 
