@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.svg">
+  <img src="assets/readme/banner-light.svg" alt="ASTRA. Python · Flask · PostgreSQL · QR tickets. register, scan, arrive" width="100%">
+</picture>
+
 # ASTRA
 
 Event registration, QR ticketing and door check-in.
